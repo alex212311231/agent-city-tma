@@ -1,5 +1,6 @@
 :root{color-scheme:light;font-family:Inter,"Segoe UI",Arial,sans-serif;font-size:16px;--paper:#eff2ed;--white:#fcfdfa;--ink:#142a25;--mute:#53645c;--line:#d4dcd2;--pine:#183e32;--lime:#d6eea0;--mono:"Cascadia Code",Consolas,monospace}
 *{box-sizing:border-box}
+.owner-controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin:22px 0}.owner-controls h2,.owner-controls p{grid-column:1/-1}.owner-controls p{color:var(--mute);line-height:1.45;font-size:14px}.owner-controls a{padding:9px;text-align:center}
 body{margin:0;color:var(--ink);background:var(--paper);min-height:100vh;min-height:100dvh}
 button,a{font:inherit;-webkit-tap-highlight-color:transparent}
 button{cursor:pointer;color:inherit}
