@@ -24,6 +24,11 @@ try { pins = new Set(JSON.parse(localStorage.getItem(pinKey) || '[]')); } catch 
 const dateFmt = new Intl.DateTimeFormat('ru-RU', {day:'numeric',month:'long',weekday:'long'});
 const timeFmt = new Intl.DateTimeFormat('ru-RU', {hour:'2-digit',minute:'2-digit',second:'2-digit'});
 const stampFmt = new Intl.DateTimeFormat('ru-RU', {day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
+const dayStampFmt = new Intl.DateTimeFormat('ru-RU', {day:'2-digit',month:'2-digit',year:'numeric',timeZone:'UTC'});
+const grantPages = {
+  'Бакалавриат и специалитет': 'https://xn--80aahfebmi6bfqjd0ai9k.xn--p1ai/reg/',
+  'Магистратура': 'https://xn--80aahfebmi6bfqjd0ai9k.xn--p1ai/reg/magistracy',
+};
 const formatTime = (value, fmt) => value && Number.isFinite(new Date(value).getTime()) ? fmt.format(new Date(value)) : '';
 const el = (tag, cls, text) => {
   const node = document.createElement(tag);
@@ -77,12 +82,15 @@ function renderCard() {
   const body = el('div','sheet-body'), meta = el('div','source-line');
   const sourceState = sourceStatuses[String(data.status || '').toLowerCase()] || data.status || 'Сводка источника';
   meta.append(el('strong','',sourceState));
-  const updated = formatTime(data.updatedAt,stampFmt);
+  const updated = formatTime(data.updatedAt,/^\d{4}-\d{2}-\d{2}$/.test(data.updatedAt) ? dayStampFmt : stampFmt);
   if (updated) meta.append(el('span','age',updated));
   const rows = el('div','rows');
   for (const item of Array.isArray(data.items) ? data.items : []) {
     const row = el('div','row');
-    row.append(el('span','',item.label ?? ''),el('b','',item.value ?? ''));
+    const url = accessState === 'public' && data.id === 'radar' && Object.hasOwn(grantPages,item.label) ? grantPages[item.label] : null;
+    const label = el(url ? 'a' : 'span','',item.label ?? '');
+    if (url) { label.href=url; label.target='_blank'; label.rel='noopener noreferrer'; }
+    row.append(label,el('b','',item.value ?? ''));
     if (item.detail) row.append(el('small','',item.detail));
     rows.append(row);
   }
@@ -288,7 +296,7 @@ async function refresh(source) {
 $('pin').onclick = pin; $('skip').onclick = () => select(selected+1); $('sync').onclick = () => refresh(cards[selected].id);
 const box = $('card');
 box.addEventListener('pointerdown',e => {
-  if (!e.isPrimary || e.button!==0) return;
+  if (!e.isPrimary || e.button!==0 || e.target.closest('a')) return;
   drag = {id:e.pointerId,x:e.clientX,y:e.clientY}; box.setPointerCapture(e.pointerId);
 });
 box.addEventListener('pointermove',e => {
