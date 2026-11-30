@@ -61,10 +61,10 @@ async function moex() {
   return { status: 'ok', message: 'Котировки MOEX ISS поступают с задержкой.', rows };
 }
 
-async function mail() {
+async function withInbox(read) {
   const user = process.env.AI_HUB_IMAP_USER;
   const pass = process.env.AI_HUB_IMAP_PASSWORD;
-  if (!user || !pass) return { status: 'unconfigured', message: 'Подключите входящую почту по IMAP.', rows: [] };
+  if (!user || !pass) return null;
 
   let ImapFlow;
   try { ({ ImapFlow } = require('imapflow')); }
@@ -85,36 +85,65 @@ async function mail() {
     await client.connect();
     const lock = await client.getMailboxLock('INBOX', { readOnly: true });
     try {
-      const important = await client.search({ or: [{ flagged: true }, { seen: false }] }, { uid: true });
-      if (!Array.isArray(important)) throw new Error('Mail search failed.');
-      const uids = important.slice(-6);
-      const data = uids.length
-        ? await client.fetchAll(uids, { envelope: true, flags: true, internalDate: true }, { uid: true }) : [];
-      data.sort((a, b) => b.uid - a.uid);
-      const rows = data.map((item) => {
-        const envelope = item.envelope || {};
-        const sender = envelope.from?.[0]?.name || envelope.from?.[0]?.address || '';
-        const date = item.internalDate;
-        const detail = [sender, date instanceof Date && Number.isFinite(+date) ? mailDate.format(date) : '']
-          .filter(Boolean).join(' · ').slice(0, 150);
-        return {
-          title: (envelope.subject || 'Без темы').slice(0, 180),
-          detail,
-          value: [item.flags.has('\\Flagged') ? 'Важное' : '', item.flags.has('\\Seen') ? 'Прочитано' : 'Новое']
-            .filter(Boolean).join(' · '),
-        };
-      });
-      return {
-        status: rows.length ? 'ok' : 'empty',
-        message: rows.length ? 'Последние непрочитанные и отмеченные письма.' : 'Непрочитанных и отмеченных писем нет.',
-        rows,
-      };
+      const terms = [...new Set((process.env.AI_HUB_MAIL_KEYWORDS || '').split(',').map(s => s.trim()).filter(Boolean))];
+      const rules = [{ flagged: true }, ...terms.flatMap(term => [{ subject: term }, { from: term }])];
+      return await read(client, rules);
     } finally {
       lock.release();
     }
   } finally {
     client.close();
   }
+}
+
+async function pollImportantMail(cursor) {
+  return withInbox(async (client, rules) => {
+    const { uidValidity, uidNext } = client.mailbox;
+    if (!uidValidity || !Number.isSafeInteger(uidNext) || uidNext < 1) {
+      throw new SourceError('IMAP не вернул позицию входящих.');
+    }
+    const next = { uidValidity: String(uidValidity), lastUid: uidNext - 1 };
+    if (cursor?.uidValidity !== next.uidValidity || !Number.isInteger(cursor.lastUid)) {
+      return { cursor: next, count: 0 };
+    }
+    if (next.lastUid <= cursor.lastUid) return { cursor, count: 0 };
+    const found = await client.search({
+      uid: (cursor.lastUid + 1) + ':' + next.lastUid,
+      seen: false,
+      or: rules,
+    }, { uid: true });
+    if (!Array.isArray(found)) throw new SourceError('Поиск важной почты не завершился.');
+    return { cursor: next, count: found.length };
+  });
+}
+
+async function mail() {
+  return await withInbox(async (client, rules) => {
+    const important = await client.search({ or: rules }, { uid: true });
+    if (!Array.isArray(important)) throw new Error('Mail search failed.');
+    const uids = important.sort((a, b) => b - a).slice(0, 6);
+    const data = uids.length
+      ? await client.fetchAll(uids, { envelope: true, flags: true, internalDate: true }, { uid: true }) : [];
+    data.sort((a, b) => b.uid - a.uid);
+    const rows = data.map((item) => {
+      const envelope = item.envelope || {};
+      const sender = envelope.from?.[0]?.name || envelope.from?.[0]?.address || '';
+      const date = item.internalDate;
+      const detail = [sender, date instanceof Date && Number.isFinite(+date) ? mailDate.format(date) : '']
+        .filter(Boolean).join(' · ').slice(0, 150);
+      return {
+        title: (envelope.subject || 'Без темы').slice(0, 180),
+        detail,
+        value: [item.flags.has('\\Flagged') ? 'Важное' : 'По правилу Радара', item.flags.has('\\Seen') ? 'Прочитано' : 'Новое']
+          .filter(Boolean).join(' · '),
+      };
+    });
+    return {
+      status: rows.length ? 'ok' : 'empty',
+      message: rows.length ? 'Письма со звёздочкой или совпадением в теме или отправителе.' : 'Писем по правилам важности нет.',
+      rows,
+    };
+  }) ?? { status: 'unconfigured', message: 'Подключите входящую почту по IMAP.', rows: [] };
 }
 
 const loaders = {
@@ -151,4 +180,4 @@ function getCard(id, refresh) {
   return pending;
 }
 
-module.exports = { getCard, loaders };
+module.exports = { getCard, loaders, pollImportantMail };

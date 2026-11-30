@@ -65,5 +65,39 @@ try {
     await ctx.close();
     console.log((mobile?'Mobile touch':'Desktop buttons')+' — tabs, pin, refresh, skip, logs, telemetry, width passed');
   }
+  const publicURL = 'https://data.example.test/public.json';
+  const publicData = { cards: [cards[0], cards[2]] };
+  for (const signed of [false, true]) {
+    const page = await browser.newPage();
+    let privateRequests = 0;
+    if (signed) await page.addInitScript(() => {
+      window.Telegram = {WebApp:{initData:'test-signature',ready(){},expand(){}}};
+    });
+    await page.route(base+'**',async route=>{
+      const name = new URL(route.request().url()).pathname.split('/').pop() || 'index.html';
+      const body = name === 'config.js'
+        ? 'window.OFFICE_CONFIG='+JSON.stringify({tunnel:api,publicData:publicURL})
+        : await readFile(new URL(name,root));
+      await route.fulfill({ contentType:name.endsWith('.html')?'text/html':name.endsWith('.css')?'text/css':'text/javascript',body });
+    });
+    await page.route(api+'/api/dashboard**',async route=>{
+      privateRequests++;
+      await route.fulfill({status:503, json:{error:'Unavailable'}});
+    });
+    await page.route(publicURL,async route=>{
+      assert.equal(route.request().headers().authorization,undefined);
+      await route.fulfill({json:publicData});
+    });
+    await page.goto(base);
+    await page.waitForSelector('#connection[data-state=public]');
+    assert.equal(privateRequests,signed?1:0);
+    assert.match(await page.locator('#card').innerText(),/События/);
+    await page.locator('#skip').click();
+    assert.match(await page.locator('#card').innerText(),/Почта доступна через личный сервер/);
+    await page.locator('#skip').click();
+    assert.match(await page.locator('#card').innerText(),/SBER/);
+    await page.close();
+  }
+  console.log('Public data works without a Telegram session and when the private server fails');
   assert.deepEqual(errors,[]);
 }finally{await browser.close();}

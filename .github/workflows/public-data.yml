@@ -1,0 +1,31 @@
+name: Refresh public AI Hub data
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '11 4,16 * * *'
+permissions:
+  contents: write
+concurrency: ai-hub-public-data
+jobs:
+  snapshot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/checkout@v6
+        with:
+          ref: public-data
+          path: .public-data
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - run: node service/public-snapshot.mjs .public-data/public.json
+      - name: Save public data only
+        working-directory: .public-data
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- public.json
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m 'Refresh public AI Hub data'
+          git push origin HEAD:public-data

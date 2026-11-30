@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 
@@ -10,6 +11,10 @@ const lists = [
   { key: 'mag', path: '/reg/magistracy', label: 'Магистратура' },
 ];
 const officeRoot = new URL('../../', import.meta.url);
+const installedSources = new URL('agent-city-tma/service/sources.cjs', officeRoot);
+const { default: sources } = await import(
+  existsSync(installedSources) ? installedSources.href : new URL('sources.cjs', officeRoot).href
+);
 const runtime = new URL('runtime/grants/', officeRoot);
 const stateFile = new URL('state.json', runtime);
 const defaultPlaceholder = '8f1fb1c8f5617aee6de861fa147f253ff0bdb3deda8153748605e4f70531e5ab';
@@ -72,7 +77,7 @@ export function extractListMetadata(html) {
     .filter(line => line.length <= 300 && publicationPattern.test(line) && dateFromTitle(line) &&
       (candidatesPattern.test(line) || targetYearPattern.test(line)))
     .sort();
-  return { heading, years, available: years.includes(targetYear), notices };
+  return { heading, years, yearListed: years.includes(targetYear), notices };
 }
 
 async function get(path) {
@@ -88,7 +93,7 @@ async function get(path) {
 }
 
 async function opaqueTableHash(section) {
-  // No person, organisation or category filters. Stream bytes to SHA-256 without decoding them.
+  // Hash the response and inspect only the table markup. Never retain cell text.
   const params = new URLSearchParams({ name: '', year: String(targetYear), hs: '', direction: '', type: section.key });
   const response = await fetch(origin + '/reg/table?' + params, {
     signal: AbortSignal.timeout(15_000),
@@ -99,14 +104,32 @@ async function opaqueTableHash(section) {
     throw new Error('Версия опубликованного списка недоступна: HTTP ' + response.status);
   }
   const hash = createHash('sha256');
+  const decoder = new TextDecoder();
+  let tail = '';
+  let inBody = false;
+  let rowCells = 0;
+  let hasRows = false;
   let total = 0;
   for await (const bytes of response.body) {
     total += bytes.byteLength;
     if (total > 24 * 1024 * 1024) throw new Error('Ответ списка превышает лимит');
     hash.update(bytes);
+    if (hasRows) continue;
+    const chunk = tail + decoder.decode(bytes, { stream: true });
+    const split = chunk.lastIndexOf('>') + 1;
+    tail = chunk.slice(split).slice(-1024);
+    for (const [tag] of chunk.slice(0, split).matchAll(/<\/?(?:tbody|tr|td)\b[^>]*>/gi)) {
+      if (/^<tbody\b/i.test(tag)) inBody = true;
+      else if (/^<\/tbody\b/i.test(tag)) inBody = false;
+      else if (/^<tr\b/i.test(tag)) rowCells = 0;
+      else if (inBody && /^<td\b/i.test(tag) && !/\bcolspan\s*=/i.test(tag) && ++rowCells >= 2) {
+        hasRows = true;
+        break;
+      }
+    }
   }
   const value = hash.digest('hex');
-  return total && value !== defaultPlaceholder ? value : null;
+  return hasRows && value !== defaultPlaceholder ? value : null;
 }
 
 async function readList(section) {
@@ -114,11 +137,22 @@ async function readList(section) {
   const metadata = extractListMetadata(await page.text());
   let contentHash = null;
   let revisionError = null;
-  if (metadata.available) {
+  if (metadata.yearListed) {
     try { contentHash = await opaqueTableHash(section); }
     catch (error) { revisionError = error.cause?.code ?? error.message; }
   }
-  return { ...metadata, contentHash, revisionError, url: origin + section.path };
+  return { ...metadata, available: revisionError ? null : Boolean(contentHash), contentHash, revisionError, url: origin + section.path };
+}
+
+export async function publicGrantStatus() {
+  const checks = await Promise.allSettled(lists.map(readList));
+  return lists.map((section, index) => {
+    const result = checks[index];
+    return {
+      label: section.label,
+      available: result.status === 'fulfilled' ? result.value.available : null,
+    };
+  });
 }
 
 export function detect(previous, current, seen, now) {
@@ -128,12 +162,9 @@ export function detect(previous, current, seen, now) {
     const key = section.key;
     const old = previous[key];
     const list = current[key];
-    if (!list?.available) continue;
-    const publishedKey = 'year:' + key;
-    const earliestUpdate = list.notices.some(notice => (dateFromTitle(notice) ?? '') > cutoff);
-    const last = previous.lastNotification?.[key];
-    const recentlyReported = last && now - Date.parse(last) < 18 * 60 * 60 * 1000;
-    if ((old || earliestUpdate) && !known.has(publishedKey) && !recentlyReported) {
+    if (!list?.available || !list.contentHash) continue;
+    const publishedKey = 'verified-table:' + key;
+    if (!known.has(publishedKey) && !old?.contentHash) {
       events.push({ id: publishedKey, sections: [key] });
     }
     known.add(publishedKey);
@@ -156,15 +187,17 @@ export function detect(previous, current, seen, now) {
     if (!item.publication) continue;
     const newsKey = 'news:' + item.path + ':' + digest(item.title);
     if (known.has(newsKey)) continue;
-    known.add(newsKey);
     const fresh = (item.date ?? '') > cutoff || (item.date === cutoff && Boolean(previous.news));
     if (!fresh) continue;
     const sections = item.sections.filter(key => {
       const list = current[key];
       const last = previous.lastNotification?.[key];
-      return !list?.available || !last || now - Date.parse(last) >= 18 * 60 * 60 * 1000;
+      return list?.available && list.contentHash && (!last || now - Date.parse(last) >= 18 * 60 * 60 * 1000);
     });
-    if (sections.length) events.push({ id: newsKey, sections });
+    if (sections.length) {
+      known.add(newsKey);
+      events.push({ id: newsKey, sections });
+    }
   }
   return { events, seen: [...known] };
 }
@@ -173,7 +206,7 @@ function merge(previous, latest) {
   const clean = Object.fromEntries(Object.entries(latest).filter(([, record]) => record));
   for (const section of lists) {
     const list = clean[section.key];
-    if (list?.available && !list.contentHash && previous[section.key]?.contentHash) {
+    if (list?.revisionError && previous[section.key]?.contentHash) {
       clean[section.key] = { ...list, contentHash: previous[section.key].contentHash };
     }
   }
@@ -209,13 +242,21 @@ async function status(phase, detail) {
   }
 }
 
-async function sendAlert(sections) {
+export function alertText(notice) {
+  if (notice.kind === 'mail') {
+    return '📬 Радар нашёл новые важные непрочитанные письма: ' + notice.count +
+      '\nОткрыть почту: https://e.mail.ru/inbox/';
+  }
+  const links = lists.filter(section => notice.sections.includes(section.key))
+    .map(section => section.label + ': ' + origin + section.path);
+  return '⚡ На сайте грантыпрезидента.рф опубликовали или обновили список претендентов на 2026/27 учебный год. Сохраняю интригу. Открывайте и проверяйте себя!\n\n' + links.join('\n');
+}
+
+async function sendAlert(notice) {
   const token = process.env.TELEGRAM_BOT_TOKEN;
   const chat = process.env.TELEGRAM_CHAT_ID;
   if (!token || chat !== '6095969779') return { retry: true, error: 'Не задана личная конфигурация Telegram' };
-  const links = lists.filter(section => sections.includes(section.key))
-    .map(section => section.label + ': ' + origin + section.path);
-  const text = '⚡ На сайте грантыпрезидента.рф опубликовали или обновили список претендентов на 2026/27 учебный год. Сохраняю интригу. Открывайте и проверяйте себя!\n\n' + links.join('\n');
+  const text = alertText(notice);
   try {
     const response = await fetch('https://api.telegram.org/bot' + token + '/sendMessage', {
       method: 'POST',
@@ -242,8 +283,11 @@ async function run() {
       ...lists.map(section => [section.key, readList(section)]),
       ['news', get('/news/').then(res => res.text()).then(extractNews)],
     ];
-    const sources = await Promise.allSettled(jobs.map(([, job]) => job));
-    const entries = sources.map((result, index) => [jobs[index][0], result]);
+    const [publications, [mail]] = await Promise.all([
+      Promise.allSettled(jobs.map(([, job]) => job)),
+      Promise.allSettled([sources.pollImportantMail(state.mailCursor)]),
+    ]);
+    const entries = publications.map((result, index) => [jobs[index][0], result]);
     const snapshot = Object.fromEntries(entries.filter(([, result]) => result.status === 'fulfilled').map(([key, result]) => [key, result.value]));
     const errors = entries.filter(([, result]) => result.status === 'rejected').map(([key, result]) => [key, result.reason?.cause?.code ?? result.reason?.message ?? 'источник недоступен']);
     for (const list of lists) {
@@ -264,15 +308,22 @@ async function run() {
       const sections = [...new Set(events.flatMap(event => event.sections))];
       state.queue.push({ created: state.lastRunAt, sections, events: events.map(event => event.id), state: 'pending' });
     }
+    const mailReady = mail.status === 'fulfilled' && mail.value !== null;
+    if (mailReady) {
+      state.mailCursor = mail.value.cursor;
+      if (mail.value.count) {
+        state.queue.push({ kind: 'mail', created: state.lastRunAt, count: mail.value.count, state: 'pending' });
+      }
+    }
     await atomicSave(state);
     for (const notice of state.queue.filter(item => item.state === 'pending')) {
       notice.state = 'sending';
       await atomicSave(state);
-      const delivery = await sendAlert(notice.sections);
+      const delivery = await sendAlert(notice);
       if (delivery.id) {
         notice.state = 'delivered';
         notice.messageId = delivery.id;
-        for (const key of notice.sections) state.lastNotification[key] = new Date().toISOString();
+        for (const key of notice.sections ?? []) state.lastNotification[key] = new Date().toISOString();
       } else {
         notice.state = delivery.retry ? 'pending' : 'uncertain';
         notice.error = delivery.error;
@@ -281,9 +332,11 @@ async function run() {
     }
     const sections = lists.filter(list => state.snapshot[list.key]?.available).map(list => list.key);
     const deliveryProblem = state.queue.some(notice => notice.state !== 'delivered');
-    console.log(JSON.stringify({ at: state.lastRunAt, available: sections, newEvents: events.length, errors, deliveryProblem }));
-    const incomplete = errors.length > 0 || deliveryProblem;
-    await status(incomplete ? 'blocked' : 'idle', incomplete ? 'Проверка грантов требует внимания' :
+    console.log(JSON.stringify({ at: state.lastRunAt, available: sections, newEvents: events.length,
+      mail: mailReady ? 'ok' : mail.status === 'rejected' ? 'error' : 'unconfigured',
+      newImportantMail: mailReady ? mail.value.count : null, errors, deliveryProblem }));
+    const incomplete = errors.length > 0 || !mailReady || deliveryProblem;
+    await status(incomplete ? 'blocked' : 'idle', incomplete ? 'Проверка Радара требует внимания' :
       events.length ? 'Проверка завершена: новая публикация' : 'Проверка завершена: новых публикаций нет');
     if (incomplete) process.exitCode = 1;
   } catch (error) {
@@ -294,10 +347,5 @@ async function run() {
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
-  try { await run(); }
-  finally {
-    // The dashboard refreshes the same read-only mail source as the Radar card.
-    await fetch('http://127.0.0.1:8765/api/dashboard?refresh=mail', {signal:AbortSignal.timeout(4000)})
-      .then(res => res.body?.cancel()).catch(() => {});
-  }
+  await run();
 }

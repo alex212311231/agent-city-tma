@@ -13,6 +13,8 @@ let lastAgents = '';
 let accessState = '';
 let forceNext;
 let drag;
+let publicCards;
+let publicCheckedAt = 0;
 const names = ['Радар', 'Почта', 'MOEX'];
 const defaultCards = names.map((title, i) => ({id: ['radar','mail','moex'][i], title, items: []}));
 let cards = defaultCards;
@@ -85,8 +87,8 @@ function renderCard() {
     rows.append(row);
   }
   if (!rows.childElementCount) {
-    const message = latest ? data.message || data.detail || data.source || 'У источника пока нет записей.' :
-      accessState === 'loading' ? 'Загружаем сводку…' : accessState === 'private' ? 'Личная сводка доступна в Telegram.' : 'Сводка пока недоступна.';
+    const message = data.message || (latest ? data.detail || data.source || 'У источника пока нет записей.' :
+      accessState === 'loading' ? 'Загружаем сводку…' : accessState === 'private' ? 'Личная сводка доступна в Telegram.' : 'Сводка пока недоступна.');
     rows.append(el('p','empty',message));
   } else if (data.source) {
     rows.append(el('p','detail',[data.source,data.message].filter(Boolean).join(' · ')));
@@ -216,27 +218,56 @@ $('view-video').onclick = async () => {
 };
 function connection(state) {
   accessState = state;
-  const labels = {loading:'Подключение',online:'На связи',offline:'Нет связи',private:'Личный доступ'};
+  const labels = {loading:'Подключение',online:'На связи',offline:'Нет связи',private:'Личный доступ',public:'Публичные данные'};
   const badge = $('connection'); badge.dataset.state = state; badge.lastElementChild.textContent = labels[state];
   const notice = $('access');
-  notice.hidden = !['offline','private'].includes(state);
+  notice.hidden = !['offline','private','public'].includes(state);
   if (state==='private') {
     const a=el('a','','Открыть Telegram');a.href=botUrl;
     notice.replaceChildren(document.createTextNode('Откройте Mini App через кнопку меню бота. '),a);
   } else if (state==='offline') {
     notice.textContent = latest ? 'Связь прервалась. Показана последняя полученная сводка.' : 'Сервер недоступен. Подключение повторится автоматически.';
+  } else if (state==='public') {
+    const a=el('a','','Открыть Telegram');a.href=botUrl;
+    notice.replaceChildren(document.createTextNode('Гранты и котировки доступны публично. Для почты и агентов требуется подключение к личному серверу. '),a);
   }
 }
+async function showPublic(force) {
+  if (!window.OFFICE_CONFIG?.publicData) return false;
+  if (force || Date.now() - publicCheckedAt > 60000) {
+    publicCheckedAt = Date.now();
+    try {
+      const response = await fetch(window.OFFICE_CONFIG.publicData, {
+        credentials:'omit', cache:'no-store', signal:AbortSignal.timeout(6000),
+      });
+      if (!response.ok) throw Error('Public snapshot unavailable');
+      const data = await response.json();
+      if (Array.isArray(data.cards)) publicCards = data.cards.filter(card => ['radar','moex'].includes(card?.id));
+    } catch { /* Reuse the last public snapshot during a transient outage. */ }
+  }
+  if (!publicCards?.length) return false;
+  latest = undefined;
+  cards = defaultCards.map(card => publicCards.find(entry => entry.id === card.id) ||
+    (card.id === 'mail' ? {...card, status:'Личный доступ', message:'Почта доступна через личный сервер.'} : card));
+  connection('public');
+  return true;
+}
 async function refresh(source) {
-  if (!endpoint || (!local && !initData)) { connection('private'); renderCard();renderTeam();return; }
   if (busy) { if (source) forceNext = source; return; }
   busy = true; $('sync').disabled = true;
   const ctl = new AbortController(), timeout = setTimeout(() => ctl.abort(),11000);
   try {
+    if (!endpoint || (!local && !initData)) {
+      if (!await showPublic(Boolean(source))) connection('private');
+      return;
+    }
     const url = new URL('/api/dashboard',endpoint);
     if (source) url.searchParams.set('refresh',source);
     const response = await fetch(url,{headers:initData ? {authorization:'tma '+initData} : {},signal:ctl.signal,cache:'no-store',credentials:'omit'});
-    if ([401,403].includes(response.status)) { latest = undefined;cards=defaultCards;connection('private'); }
+    if ([401,403].includes(response.status)) {
+      latest = undefined;cards=defaultCards;
+      if (!await showPublic(Boolean(source))) connection('private');
+    }
     else {
       if (!response.ok) throw Error('HTTP '+response.status);
       const next = await response.json();
@@ -245,7 +276,9 @@ async function refresh(source) {
       cards = defaultCards.map((card,i) => next.cards.find(entry => entry.id===card.id) || next.cards[i] || card);
       connection('online');
     }
-  } catch { connection('offline'); }
+  } catch {
+    if (local || !await showPublic(Boolean(source))) connection('offline');
+  }
   finally {
     clearTimeout(timeout);busy=false; $('sync').disabled=false;
     if (!drag) renderCard();renderTeam();
