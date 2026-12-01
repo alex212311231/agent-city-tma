@@ -274,8 +274,8 @@ async function readOwner() {
   cloudState=state;
   $('owner-controls').hidden=false;
   const snapshot=state.snapshot;
-  $('owner-stamp').textContent='Личная сводка '+(formatTime(snapshot?.syncedAt,stampFmt)||'ожидается')+'. Режим команды — '+(modeNames[snapshot?.mode]||'неизвестен')+'. При выключенном ПК команды сохраняются в очереди.';
-  $('owner-stop').hidden=!snapshot?.activeId;
+  $('owner-stamp').textContent='Режим команды — '+(modeNames[state.mode || snapshot?.mode]||'неизвестен')+'. Задания для домашнего Codex ждут включения ПК.';
+  $('owner-stop').hidden=!snapshot?.activeId || Date.now()-Date.parse(snapshot.syncedAt)>300000;
   const nodes=state.items.slice().reverse().map(item=>{
     const row=el('div','row');
     row.append(el('span','',item.kind==='mode'?modeNames[item.text]:item.kind==='stop'?'Остановка задачи':item.text),el('b','',commandLabels[item.state]));
@@ -290,7 +290,7 @@ async function sendOwner(path,body) {
   commandBusy=true;
   try {
     await ownerRequest(path,body);
-    $('owner-result').textContent=path.endsWith('cancel')?'Отменено.':'Команда сохранена.';
+    $('owner-result').textContent=path.endsWith('cancel')?'Отменено.':path.endsWith('mode')?'Режим сохранён в облаке.':'Команда сохранена.';
     if(body.kind==='task'){submission=null;$('owner-task').value='';}
     await readOwner();
   } catch {$('owner-result').textContent='Проверь очередь и повтори при необходимости.';}
@@ -301,7 +301,16 @@ $('owner-add').onclick=()=>{
   if(submission?.text!==text)submission={id:crypto.randomUUID(),kind:'task',text};
   void sendOwner('/owner/add',submission);
 };
-$('owner-set').onclick=()=>sendOwner('/owner/add',{id:crypto.randomUUID(),kind:'mode',text:$('owner-mode').value});
+$('owner-set').onclick=()=>sendOwner('/owner/mode',{id:crypto.randomUUID(),text:$('owner-mode').value});
+$('owner-report').onclick=async()=>{
+  const button=$('owner-report'),output=$('owner-report-text');
+  button.disabled=true;output.textContent='Получаем сводку…';
+  try {
+    const {cards}=await ownerRequest('/owner/report');
+    output.textContent=cards.map(card=>[card.title+' · '+(card.updatedAt||'дата неизвестна'),card.message,...(card.items||[]).map(row=>row.label+' — '+row.value)].filter(Boolean).join('\n')).join('\n\n');
+  } catch {output.textContent='Облачный источник временно недоступен.';}
+  finally {button.disabled=false;}
+};
 $('owner-stop').onclick=()=>sendOwner('/owner/add',{id:crypto.randomUUID(),kind:'stop',text:cloudState?.snapshot?.activeId});
 async function refresh(source) {
   if (busy) { if (source) forceNext = source; return; }
