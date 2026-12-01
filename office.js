@@ -260,11 +260,68 @@ async function showPublic(force) {
   connection('public');
   return true;
 }
+let cloudState, submission, commandBusy=false;
+const ownerApi = window.OFFICE_CONFIG?.ownerApi;
+async function ownerRequest(path,body) {
+  const r=await fetch(new URL(path,ownerApi),{method:body?'POST':'GET',headers:{authorization:'tma '+initData,'content-type':'application/json'},body:body?JSON.stringify(body):undefined,credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(7000)});
+  if(!r.ok)throw Error(String(r.status));
+  return r.json();
+}
+const commandLabels={queued:'В очереди',claimed:'Передаётся',delivered:'Доставлено',review:'Требует проверки',cancelled:'Отменено'};
+const modeNames={auto:'Автопилот',solo:'Соло',confirm:'С подтверждением'};
+async function readOwner() {
+  const state=await ownerRequest('/owner');
+  cloudState=state;
+  $('owner-controls').hidden=false;
+  const snapshot=state.snapshot;
+  $('owner-stamp').textContent='Личная сводка '+(formatTime(snapshot?.syncedAt,stampFmt)||'ожидается')+'. Режим команды — '+(modeNames[snapshot?.mode]||'неизвестен')+'. При выключенном ПК команды сохраняются в очереди.';
+  $('owner-stop').hidden=!snapshot?.activeId;
+  const nodes=state.items.slice().reverse().map(item=>{
+    const row=el('div','row');
+    row.append(el('span','',item.kind==='mode'?modeNames[item.text]:item.kind==='stop'?'Остановка задачи':item.text),el('b','',commandLabels[item.state]));
+    if(item.state==='queued'){const b=el('button','secondary','Отменить');b.onclick=()=>sendOwner('/owner/cancel',{id:item.id});row.append(b);}
+    return row;
+  });
+  $('owner-queue').replaceChildren(...nodes);
+  return snapshot;
+}
+async function sendOwner(path,body) {
+  if(commandBusy)return;
+  commandBusy=true;
+  try {
+    await ownerRequest(path,body);
+    $('owner-result').textContent=path.endsWith('cancel')?'Отменено.':'Команда сохранена.';
+    if(body.kind==='task'){submission=null;$('owner-task').value='';}
+    await readOwner();
+  } catch {$('owner-result').textContent='Проверь очередь и повтори при необходимости.';}
+  finally {commandBusy=false;}
+}
+$('owner-add').onclick=()=>{
+  const text=$('owner-task').value.trim();if(!text){$('owner-task').focus();return;}
+  if(submission?.text!==text)submission={id:crypto.randomUUID(),kind:'task',text};
+  void sendOwner('/owner/add',submission);
+};
+$('owner-set').onclick=()=>sendOwner('/owner/add',{id:crypto.randomUUID(),kind:'mode',text:$('owner-mode').value});
+$('owner-stop').onclick=()=>sendOwner('/owner/add',{id:crypto.randomUUID(),kind:'stop',text:cloudState?.snapshot?.activeId});
 async function refresh(source) {
   if (busy) { if (source) forceNext = source; return; }
   busy = true; $('sync').disabled = true;
   const ctl = new AbortController(), timeout = setTimeout(() => ctl.abort(),11000);
   try {
+    if (!local && initData && ownerApi) {
+      try {
+        const snapshot=await readOwner();
+        if(snapshot){
+          latest=snapshot;
+          cards=defaultCards.map(c=>snapshot.cards.find(item=>item.id===c.id)||c);
+          connection('online');
+          $('connection').lastElementChild.textContent='Личный пульт';
+          $('access').hidden=false;
+          $('access').textContent='Последняя синхронизация с ПК — '+formatTime(snapshot.syncedAt,stampFmt)+'.';
+          return;
+        }
+      } catch {cloudState=null;$("owner-controls").hidden=true;$("owner-queue").replaceChildren();latest=undefined;cards=defaultCards;}
+    }
     if (!endpoint || (!local && !initData)) {
       if (!await showPublic(Boolean(source))) connection('private');
       return;
@@ -339,5 +396,5 @@ else if (launchData || /tgWebApp(?:Platform|Version)=/.test(location.hash)) {
   const sdk = document.createElement('script');sdk.src='https://telegram.org/js/telegram-web-app.js';sdk.onload=enableTelegram;document.head.append(sdk);
 }
 connection('loading');renderCard();renderTeam();void refresh();
-setInterval(() => {if(!document.hidden && (initData || local)) void refresh();},4000);
+setInterval(() => {if(!document.hidden && (initData || local)) void refresh();},ownerApi && !local ? 30000 : 4000);
 document.addEventListener('visibilitychange',() => {if(!document.hidden) void refresh();});
