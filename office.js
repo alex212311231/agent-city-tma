@@ -87,7 +87,7 @@ function renderCard() {
   const rows = el('div','rows');
   for (const item of Array.isArray(data.items) ? data.items : []) {
     const row = el('div','row');
-    const url = accessState === 'public' && data.id === 'radar' && Object.hasOwn(grantPages,item.label) ? grantPages[item.label] : null;
+    const url = data.id === 'radar' && Object.hasOwn(grantPages,item.label) ? grantPages[item.label] : null;
     const label = el(url ? 'a' : 'span','',item.label ?? '');
     if (url) { label.href=url; label.target='_blank'; label.rel='noopener noreferrer'; }
     row.append(label,el('b','',item.value ?? ''));

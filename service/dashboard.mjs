@@ -110,7 +110,8 @@ export function createDashboard(runtime) {
     const rows = [{ label:'Почта', value:summary, detail:mail.updatedAt || '' }];
     for (const [key,label] of [['bak','Бакалавриат и специалитет'],['mag','Магистратура']]) {
       const record = grants?.snapshot?.[key];
-      rows.push({label, value:record?.available === true ? 'Список опубликован' :
+      const failed = grants?.errors?.some(([source]) => source.split(':')[0] === key);
+      rows.push({label, value:failed ? 'Последняя проверка не удалась' : record?.available === true ? 'Список опубликован' :
         record?.available === false ? 'Публикации пока нет' : 'Ожидает проверки',
         detail:'Гранты Президента РФ · 2026/27'});
     }

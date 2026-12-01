@@ -80,12 +80,22 @@ export function extractListMetadata(html) {
   return { heading, years, yearListed: years.includes(targetYear), notices };
 }
 
-async function get(path) {
-  const response = await fetch(new URL(path, origin), {
-    signal: AbortSignal.timeout(15_000),
+async function fetchGrant(path, headers) {
+  const url = new URL(path, origin);
+  const options = {
     redirect: 'error',
-    headers: { accept: 'text/html,application/xhtml+xml', 'cache-control': 'no-cache' },
-  });
+    headers,
+  };
+  const attempt = () => fetch(url, { ...options, signal: AbortSignal.timeout(15_000) });
+  try { return await attempt(); }
+  catch (error) {
+    if (error.name !== 'TimeoutError' && !['UND_ERR_CONNECT_TIMEOUT', 'ECONNRESET', 'ETIMEDOUT'].includes(error.cause?.code)) throw error;
+    return attempt();
+  }
+}
+
+async function get(path) {
+  const response = await fetchGrant(path, { accept: 'text/html,application/xhtml+xml', 'cache-control': 'no-cache' });
   if (!response.ok || !/^text\/html\b/i.test(response.headers.get('content-type') ?? '')) {
     throw new Error('Ответ официального сайта HTTP ' + response.status);
   }
@@ -95,10 +105,8 @@ async function get(path) {
 async function opaqueTableHash(section) {
   // Hash the response and inspect only the table markup. Never retain cell text.
   const params = new URLSearchParams({ name: '', year: String(targetYear), hs: '', direction: '', type: section.key });
-  const response = await fetch(origin + '/reg/table?' + params, {
-    signal: AbortSignal.timeout(15_000),
-    redirect: 'error',
-    headers: { 'x-requested-with': 'XMLHttpRequest', referer: origin + section.path },
+  const response = await fetchGrant('/reg/table?' + params, {
+    'x-requested-with': 'XMLHttpRequest', referer: origin + section.path,
   });
   if (!response.ok || !/^text\/html\b/i.test(response.headers.get('content-type') ?? '')) {
     throw new Error('Версия опубликованного списка недоступна: HTTP ' + response.status);
@@ -151,6 +159,7 @@ export async function publicGrantStatus() {
     return {
       label: section.label,
       available: result.status === 'fulfilled' ? result.value.available : null,
+      error: result.status === 'fulfilled' ? result.value.revisionError : result.reason?.cause?.code ?? result.reason?.name ?? 'UnknownError',
     };
   });
 }

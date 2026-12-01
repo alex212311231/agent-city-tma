@@ -9,6 +9,9 @@ const old = id => previous.cards?.find(card => card.id === id);
 const now = new Date().toISOString();
 const [grants, quotes] = await Promise.allSettled([publicGrantStatus(), sources.loaders.moex.load()]);
 const checks = grants.status === 'fulfilled' ? grants.value : [];
+for (const section of checks) {
+  if (section.error) console.warn('Grant check:', section.label, String(section.error).replace(/[^a-zA-Z0-9_ :.-]/g, '').slice(0,100));
+}
 const previousRadar = old('radar');
 const hasChecks = checks.some(section => section.available !== null);
 const radar = hasChecks ? {
@@ -24,7 +27,8 @@ const radar = hasChecks ? {
 } : {
   id: 'radar', title: 'Радар', source: 'Гранты Президента РФ',
   ...(previousRadar ?? {}), status: previousRadar?.items?.length ? 'stale' : 'unavailable',
-  message: 'Источник не ответил на последнюю проверку.',
+  lastAttemptAt: now,
+  message: 'Из облака официальный сайт не ответил. Показан итог последней успешной проверки.',
 };
 const previousMoex = old('moex');
 const market = quotes.status === 'fulfilled' && quotes.value.rows.some(row => row.value !== '—') ? {
