@@ -102,8 +102,30 @@ async function get(path) {
   return response;
 }
 
-async function opaqueTableHash(section) {
-  // Hash the response and inspect only the table markup. Never retain cell text.
+const normalizeName = name => plain(name).normalize('NFC').toLocaleLowerCase('ru').replace(/ё/g, 'е');
+
+export function exactGrantNameMatch(html, name) {
+  const heading = html.split(/<tbody\b/i, 1)[0];
+  const columns = [...heading.matchAll(/<th\b[^>]*>([\s\S]*?)<\/th>/gi)];
+  const nameColumn = columns.findIndex(([, cell]) => normalizeName(cell) === 'фио');
+  if (nameColumn === -1) return null;
+  const target = normalizeName(name);
+  let validRows = 0;
+  for (const [, body] of html.matchAll(/<tbody\b[^>]*>([\s\S]*?)<\/tbody>/gi)) {
+    for (const [, row] of body.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)) {
+      const cells = [...row.matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/gi)];
+      const cell = cells[nameColumn]?.[1];
+      if (!cell) continue;
+      const value = normalizeName(cell);
+      if (!value) continue;
+      validRows++;
+      if (value === target) return true;
+    }
+  }
+  return validRows ? false : null;
+}
+
+async function inspectTable(section, name) {
   const params = new URLSearchParams({ name: '', year: String(targetYear), hs: '', direction: '', type: section.key });
   const response = await fetchGrant('/reg/table?' + params, {
     'x-requested-with': 'XMLHttpRequest', referer: origin + section.path,
@@ -113,6 +135,7 @@ async function opaqueTableHash(section) {
   }
   const hash = createHash('sha256');
   const decoder = new TextDecoder();
+  const chunks = [];
   let tail = '';
   let inBody = false;
   let rowCells = 0;
@@ -122,6 +145,7 @@ async function opaqueTableHash(section) {
     total += bytes.byteLength;
     if (total > 24 * 1024 * 1024) throw new Error('Ответ списка превышает лимит');
     hash.update(bytes);
+    if (name) chunks.push(bytes);
     if (hasRows) continue;
     const chunk = tail + decoder.decode(bytes, { stream: true });
     const split = chunk.lastIndexOf('>') + 1;
@@ -137,23 +161,26 @@ async function opaqueTableHash(section) {
     }
   }
   const value = hash.digest('hex');
-  return hasRows && value !== defaultPlaceholder ? value : null;
+  const contentHash = hasRows && value !== defaultPlaceholder ? value : null;
+  const match = name && contentHash ? exactGrantNameMatch(Buffer.concat(chunks).toString('utf8'), name) : null;
+  return {contentHash, match};
 }
 
-async function readList(section) {
+async function readList(section, name) {
   const page = await get(section.path);
   const metadata = extractListMetadata(await page.text());
   let contentHash = null;
+  let match = null;
   let revisionError = null;
   if (metadata.yearListed) {
-    try { contentHash = await opaqueTableHash(section); }
+    try { ({contentHash, match} = await inspectTable(section, name)); }
     catch (error) { revisionError = error.cause?.code ?? error.message; }
   }
-  return { ...metadata, available: revisionError ? null : Boolean(contentHash), contentHash, revisionError, url: origin + section.path };
+  return { ...metadata, available: revisionError ? null : Boolean(contentHash), contentHash, revisionError, match, url: origin + section.path };
 }
 
 export async function publicGrantStatus() {
-  const checks = await Promise.allSettled(lists.map(readList));
+  const checks = await Promise.allSettled(lists.map(section => readList(section)));
   return lists.map((section, index) => {
     const result = checks[index];
     return {
@@ -258,6 +285,9 @@ export function alertText(notice) {
   }
   const links = lists.filter(section => notice.sections.includes(section.key))
     .map(section => section.label + ': ' + origin + section.path);
+  if (notice.kind === 'grant-match') {
+    return '🎓 Радар нашёл точное совпадение с твоим ФИО в списке претендентов за 2026/27. Открой официальный список и сверь свою запись.\n\n' + links.join('\n');
+  }
   return '⚡ На сайте грантыпрезидента.рф опубликовали или обновили список претендентов на 2026/27 учебный год. Сохраняю интригу. Открывайте и проверяйте себя!\n\n' + links.join('\n');
 }
 
@@ -286,10 +316,11 @@ async function run() {
   await mkdir(runtime, { recursive: true });
   const state = await readState();
   const now = new Date();
+  const personalName = process.env.AI_HUB_GRANTS_CANDIDATE?.trim();
   await status('planning', 'Проверка публикаций грантов 2026/27');
   try {
     const jobs = [
-      ...lists.map(section => [section.key, readList(section)]),
+      ...lists.map(section => [section.key, readList(section, personalName)]),
       ['news', get('/news/').then(res => res.text()).then(extractNews)],
     ];
     const [publications, [mail]] = await Promise.all([
@@ -313,7 +344,13 @@ async function run() {
     for (const notice of state.queue) {
       if (notice.state === 'sending') notice.state = 'uncertain';
     }
-    if (events.length) {
+    const matches = personalName ? Object.fromEntries(lists.map(({key}) => [key, snapshot[key]?.match ?? null])) : null;
+    if (matches) {
+      const newlyFound = Object.keys(matches).filter(key => matches[key] === true && !state.personalMatches?.found?.includes(key));
+      const found = [...new Set([...(state.personalMatches?.found ?? []), ...newlyFound])];
+      state.personalMatches = {checkedAt: state.lastRunAt, latest: matches, found};
+      if (newlyFound.length) state.queue.push({ kind: 'grant-match', created: state.lastRunAt, sections: newlyFound, state: 'pending' });
+    } else if (events.length) {
       const sections = [...new Set(events.flatMap(event => event.sections))];
       state.queue.push({ created: state.lastRunAt, sections, events: events.map(event => event.id), state: 'pending' });
     }
