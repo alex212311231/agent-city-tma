@@ -8,6 +8,7 @@ const { chromium } = require(process.env.CITY_PLAYWRIGHT || 'playwright');
 const root = new URL('../',import.meta.url);
 const base = 'https://example.test/office/';
 const api = 'https://status.example.test';
+const privatePc = 'https://desktop.example.ts.net:8443';
 const browser = await chromium.launch({headless:true,executablePath:process.env.CHROME_BIN || undefined});
 const errors = [];
 const cards = [
@@ -29,16 +30,19 @@ try {
     await page.route(base+'**',async route=>{
       const name=new URL(route.request().url()).pathname.split('/').pop() || 'index.html';
       loaded.push(name);
-      const body=name==='config.js'?'window.OFFICE_CONFIG={tunnel:"https://status.example.test"}':await readFile(fileURLToPath(new URL(name,root)));
+      const body=name==='config.js'?'window.OFFICE_CONFIG='+JSON.stringify({tunnel:api,desktop:privatePc}):await readFile(fileURLToPath(new URL(name,root)));
       await route.fulfill({contentType:name.endsWith('.html')?'text/html':name.endsWith('.css')?'text/css':'text/javascript',body});
     });
     let hits=0;const refreshes=[];
     await page.route(api+'/api/dashboard**',async route=>{
       assert.equal(route.request().headers().authorization,'tma test-signature');
-      hits++;refreshes.push(new URL(route.request().url()).searchParams.get('refresh'));await route.fulfill({json:fixture});
+      hits++;refreshes.push(new URL(route.request().url()).searchParams.get('refresh'));
+      await route.fulfill({headers:{'access-control-allow-origin':new URL(base).origin},json:fixture});
     });
     await page.goto(base);
-    await page.waitForSelector('#connection[data-state=online]');
+    await page.waitForSelector('#connection[data-state=online]',{timeout:10000}).catch(error=>{
+      throw new Error(errors.join('\n') || error.message);
+    });
     assert.equal(await page.locator('#card h2').innerText(),'Радар');
     if(mobile){
       const cdp=await ctx.newCDPSession(page);
@@ -59,6 +63,37 @@ try {
     for (const text of ['output.mp4','FFmpeg','Сборка началась','Токены 0']) assert.match(await page.locator('#agents').innerText(),new RegExp(text));
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     await page.locator('#data-tab').click();
+    await page.locator('#pc-tab').click();
+    assert.ok(await page.locator('#pc-view').isVisible());
+    assert.ok(await page.locator('#team-view').isHidden());
+    assert.equal(await page.locator('#pc-state').innerText(),'Отключено');
+    let revoked = 0;
+    await page.route(privatePc+'/**', async route=>{
+      const path = new URL(route.request().url()).pathname;
+      if (path === '/launch') return route.fulfill({body:'Fixture viewer'});
+      const headers = {'access-control-allow-origin':new URL(base).origin};
+      if (path === '/authorize') {
+        assert.equal(route.request().headers().authorization,'tma test-signature');
+        return route.fulfill({headers,json:{launch:privatePc+'/launch#'+'a'.repeat(64),control:'b'.repeat(64),expires:Date.now()+900000}});
+      }
+      assert.equal(route.request().headers().authorization,'Bearer '+'b'.repeat(64));
+      revoked++;
+      return route.fulfill({headers,json:{state:'disconnected'}});
+    });
+    await page.locator('#pc-connect').click();
+    await page.locator('#pc-screen iframe').waitFor();
+    assert.match(await page.locator('#pc-latency').innerText(),/мс до шлюза/);
+    await page.locator('#pc-stop').click();
+    await page.waitForFunction(()=>document.querySelector('#pc-state').textContent==='Отключено');
+    await page.locator('#pc-browser').click();
+    await page.locator('#pc-note a').waitFor();
+    assert.match(await page.locator('#pc-note a').getAttribute('href'),/\/launch#/);
+    await page.locator('#pc-stop').click();
+    await page.waitForFunction(()=>document.querySelector('#pc-state').textContent==='Отключено');
+    assert.equal(revoked,2);
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    await page.locator('#pc-tab').press('Home');
+    assert.ok(await page.locator('#data-view').isVisible());
     assert.equal(new Set(loaded).size,4);
     assert.ok(hits>=2);assert.ok(refreshes.includes('radar'));
     if(process.env.DASHBOARD_SHOTS) await page.screenshot({path:process.env.DASHBOARD_SHOTS+'/'+(mobile?'mobile':'desktop')+'.png'});

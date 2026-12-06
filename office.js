@@ -41,7 +41,8 @@ const icons = {
   sync:'<path d="M20 7v5h-5M4 17v-5h5"/><path d="M6 7a7 7 0 0 1 12-1l2 4M4 14l2 4a7 7 0 0 0 12-1"/>',
   close:'<path d="m6 6 12 12M18 6 6 18"/>', send:'<path d="m3 10 18-7-6 18-4-7-8-4zm8 4L21 3"/>',
   layers:'<path d="m12 3 9 5-9 5-9-5zM3 12l9 5 9-5M3 16l9 5 9-5"/>',
-  team:'<circle cx="9" cy="8" r="3"/><path d="M2 20v-2a6 6 0 0 1 12 0v2M16 5a3 3 0 0 1 0 6m1 3a5 5 0 0 1 5 5v1"/>'
+  team:'<circle cx="9" cy="8" r="3"/><path d="M2 20v-2a6 6 0 0 1 12 0v2M16 5a3 3 0 0 1 0 6m1 3a5 5 0 0 1 5 5v1"/>',
+  screen:'<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/>'
 };
 function graphic(shape, box, cls) {
   const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
@@ -158,8 +159,6 @@ function journalView(agent, open) {
   return journal;
 }
 function renderTeam() {
-  updatePreview(latest?.preview,latest?.previewKind);
-  $('view-video').textContent = latest?.previewKind === 'storyboard' ? 'Черновик с титрами · без озвучки' : 'Посмотреть готовый ролик';
   const lead = latest?.lead, agents = Array.isArray(latest?.agents) ? latest.agents : [];
   const viewKey = JSON.stringify([lead,agents,accessState]);
   if (lastAgents === viewKey) return;
@@ -193,37 +192,6 @@ function renderTeam() {
   if (focusId) [...$('agents').querySelectorAll('details')].find(node => node.dataset.id === focusId)?.querySelector('summary')?.focus({preventScroll:true});
   $('count').textContent = agents.length ? agents.filter(a => a.status==='WORKING').length+' в работе' : '';
 }
-let previewId, previewKind, videoUrl;
-function updatePreview(id,kind) {
-  if (id === previewId && kind === previewKind) return;
-  previewId = id; previewKind = kind;
-  const video = $('clip');
-  video.removeAttribute('src'); video.load(); video.hidden = true;
-  if (videoUrl) URL.revokeObjectURL(videoUrl);
-  videoUrl = null;
-  $('preview').hidden = !id; $('view-video').hidden = false; $('view-video').disabled = false;
-  $('video-status').textContent = '';
-}
-$('view-video').onclick = async () => {
-  const id = previewId, button = $('view-video');
-  if (!id || button.disabled) return;
-  button.disabled = true;
-  $('video-status').textContent = 'Загружаем ролик…';
-  try {
-    const response = await fetch(new URL('/api/preview/'+encodeURIComponent(id),endpoint),{
-      headers:initData ? {authorization:'tma '+initData} : {},credentials:'omit',signal:AbortSignal.timeout(45000)
-    });
-    if (!response.ok) throw Error('preview');
-    const media = await response.blob();
-    if (id !== previewId) return;
-    videoUrl = URL.createObjectURL(media);
-    $('clip').src = videoUrl; $('clip').hidden = false; button.hidden = true;
-    $('video-status').textContent = '';
-    await $('clip').play().catch(() => {});
-  } catch {
-    if (id === previewId) $('video-status').textContent = 'Не удалось загрузить ролик. Попробуйте ещё раз.';
-  } finally { if (id === previewId) button.disabled = false; }
-};
 function connection(state) {
   accessState = state;
   const labels = {loading:'Подключение',online:'На связи',offline:'Нет связи',private:'Личный доступ',public:'Публичные данные'};
@@ -384,14 +352,14 @@ box.addEventListener('keydown',e => {
   if (!['ArrowLeft','ArrowRight'].includes(e.key)) return;
   e.preventDefault();if(e.key==='ArrowRight') pin();else select(selected+1);
 });
-const tabs = [$('data-tab'),$('team-tab')];
+const tabs = [$('data-tab'),$('team-tab'),$('pc-tab')];
 function showTab(active) {
   tabs.forEach((tab,i) => {tab.setAttribute('aria-selected',String(i===active));tab.tabIndex=i===active?0:-1;$(tab.getAttribute('aria-controls')).hidden=i!==active;});
   scrollTo(0,0);
 }
 tabs.forEach((tab,i) => {
   tab.onclick = () => showTab(i);
-  tab.addEventListener('keydown',e => {if(['ArrowLeft','ArrowRight','Home','End'].includes(e.key)){e.preventDefault();const next=e.key==='Home'?0:e.key==='End'?1:1-i;showTab(next);tabs[next].focus();}});
+  tab.addEventListener('keydown',e => {if(['ArrowLeft','ArrowRight','Home','End'].includes(e.key)){e.preventDefault();const next=e.key==='Home'?0:e.key==='End'?tabs.length-1:(i+tabs.length+(e.key==='ArrowRight'?1:-1))%tabs.length;showTab(next);tabs[next].focus();}});
 });
 function enableTelegram() {
   const tg = window.Telegram?.WebApp;
@@ -407,3 +375,130 @@ else if (launchData || /tgWebApp(?:Platform|Version)=/.test(location.hash)) {
 connection('loading');renderCard();renderTeam();void refresh();
 setInterval(() => {if(!document.hidden && (initData || local)) void refresh();},ownerApi && !local ? 30000 : 4000);
 document.addEventListener('visibilitychange',() => {if(!document.hidden) void refresh();});
+
+'use strict';
+(() => {
+  const get = id => document.getElementById('pc-'+id);
+  const controls = ['connect','retry','stop','full','browser'];
+  let grant, timer, busy = false, tried = false, checking = false;
+  const render = (state, note) => {
+    get('state').textContent = state;
+    if (note) get('note').textContent = note;
+    for (const id of controls) get(id).disabled = busy ||
+      (id === 'connect' && Boolean(grant)) || (id === 'retry' && !tried) ||
+      (id === 'stop' && !grant) || (id === 'full' && get('screen').hidden);
+  };
+  const request = async (path, method, auth) => {
+    const url = new URL(path,window.OFFICE_CONFIG.desktop);
+    if (url.protocol !== 'https:' || !url.hostname.endsWith('.ts.net') || url.port !== '8443') {
+      throw Error('private');
+    }
+    const r = await fetch(url,{method,headers:{authorization:auth},redirect:'error',
+      credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(6000)});
+    if (!r.ok) throw Error(String(r.status));
+    return r.json();
+  };
+  const release = async () => {
+    clearInterval(timer);
+    get('screen').replaceChildren();
+    get('screen').hidden = true;
+    if (!grant) return;
+    const active = grant;
+    grant = undefined;
+    await request('/session','POST','Bearer '+active.control);
+  };
+  async function poll() {
+    const active = grant;
+    if (!active || busy || checking) return;
+    if (Date.now() >= active.expires) {
+      await release().catch(() => {});
+      return render('Сессия истекла','Подключись снова из Mini App.');
+    }
+    const began = performance.now();
+    checking = true;
+    try {
+      const state = await request('/session','GET','Bearer '+active.control);
+      if (grant !== active) return;
+      get('latency').textContent = Math.round(performance.now()-began)+' мс до шлюза';
+      render(state.state === 'streaming' ? 'Поток активен' : 'Допуск выдан',
+        state.state === 'streaming' ? 'Подключение через Tailscale.' : get('note').querySelector('a') ? null :
+          'Войди в Guacamole в окне ниже. Если оно не работает, открой сессию в браузере.');
+    } catch (error) {
+      if (grant !== active) return;
+      get('latency').textContent = '';
+      if (error.message === '401') {
+        await release().catch(() => {});
+        render('Сессия закрыта','Выполни подключение заново.');
+      } else render('Шлюз не отвечает','Проверь Tailscale. Для завершения используй «Отключить».');
+    } finally {checking = false;}
+  }
+  async function connect(browser) {
+    if (busy) return;
+    busy = true;
+    tried = true;
+    render('Проверяем доступ');
+    get('latency').textContent = '';
+    try {
+      if (grant) await release();
+      const init = window.Telegram?.WebApp?.initData ||
+        new URLSearchParams(location.hash.slice(1)).get('tgWebAppData');
+      if (!init) throw Error('telegram');
+      const began = performance.now();
+      const result = await request('/authorize','POST','tma '+init);
+      const launch = new URL(result.launch);
+      if (launch.origin !== new URL(window.OFFICE_CONFIG.desktop).origin ||
+          launch.pathname !== '/launch' || launch.search || !/^#[a-f0-9]{64}$/.test(launch.hash) ||
+          !/^[a-f0-9]{64}$/.test(result.control) || !Number.isFinite(result.expires)) throw Error('gateway');
+      grant = result;
+      get('latency').textContent = Math.round(performance.now()-began)+' мс до шлюза';
+      get('state').textContent = 'Допуск выдан';
+      if (browser) {
+        const link = document.createElement('a');
+        link.textContent = 'Перейти к удалённому рабочему столу';
+        link.href = launch.href;link.target = '_blank';link.rel = 'noopener noreferrer';
+        link.onclick = event => {
+          if (!window.Telegram?.WebApp?.openLink) return;
+          event.preventDefault();
+          window.Telegram.WebApp.openLink(launch.href);
+        };
+        get('note').replaceChildren(link);
+      } else {
+        const frame = document.createElement('iframe');
+        frame.title = 'Удалённый рабочий стол Guacamole';
+        frame.src = launch.href;
+        frame.setAttribute('sandbox','allow-scripts allow-same-origin allow-forms');
+        frame.allowFullscreen = true;
+        frame.referrerPolicy = 'no-referrer';
+        get('screen').replaceChildren(frame);
+        get('screen').hidden = false;
+        get('note').textContent = 'Войди в Guacamole. При проблемах со встроенным окном открой сессию в браузере.';
+      }
+      timer = setInterval(poll, browser ? 8000 : 4000);
+    } catch (error) {
+      render('Подключение недоступно', ['telegram','401'].includes(error.message) ?
+        'Открой Mini App заново из личного чата с ботом и повтори вход.' :
+        'Проверь подключение телефона к Tailscale. Приватный шлюз может быть выключен.');
+    } finally {busy = false;render(get('state').textContent);}
+  }
+  get('connect').onclick = () => connect(false);
+  get('retry').onclick = () => connect(false);
+  get('browser').onclick = () => connect(true);
+  get('stop').onclick = async () => {
+    if (busy) return;
+    busy = true;
+    render('Завершаем сессию');
+    get('latency').textContent = '';
+    try {await release();render('Отключено','Доступ отозван на шлюзе.');}
+    catch {render('Окно закрыто','Шлюз не подтвердил отключение. Сессия закроется по серверному таймеру.');}
+    finally {busy = false;render(get('state').textContent);}
+  };
+  get('full').onclick = async () => {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else if (get('screen').requestFullscreen) await get('screen').requestFullscreen();
+      else window.Telegram?.WebApp?.requestFullscreen?.();
+    } catch {
+      get('note').textContent = 'Полноэкранный режим недоступен. Открой сессию в браузере или поверни телефон.';
+    }
+  };
+})();

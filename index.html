@@ -7,9 +7,9 @@
   <meta name="description" content="Пульт AI Hub — сводки источников и живой журнал агентов.">
   <title>Пульт · AI Hub</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='13' fill='%2310332c'/%3E%3Cpath d='M10 33l9-18h5l-9 18zm12 0 9-18h6l-9 18z' fill='%23c7ed83'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="./office.css?v=control1">
-  <script src="./config.js?v=owner1" defer></script>
-  <script src="./office.js?v=radar3" defer></script>
+  <link rel="stylesheet" href="./office.css?v=desktop1">
+  <script src="./config.js?v=desktop1" defer></script>
+  <script src="./office.js?v=desktop1" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -48,8 +48,23 @@
         <p id="owner-result" role="status"></p><div id="owner-queue" style="grid-column:1/-1"></div>
         <details style="grid-column:1/-1"><summary>Инструменты GitHub</summary><p><a href="https://github.com/alex212311231/ai-hub-control/actions/workflows/check.yml" target="_blank" rel="noopener noreferrer">Запуски проверок</a> · <a href="https://github.com/alex212311231/ai-hub-control/issues" target="_blank" rel="noopener noreferrer">Прежняя очередь</a></p></details>
       </section>
-      <section id="preview" hidden><button type="button" id="view-video" class="secondary">Посмотреть готовый ролик</button><p id="video-status" role="status"></p><video id="clip" controls playsinline hidden></video></section>
       <section><div class="list-head"><h2>Команда</h2><span id="count" class="count"></span></div><div id="agents"></div></section>
+    </section>
+    <section id="pc-view" role="tabpanel" aria-labelledby="pc-tab" hidden>
+      <div class="section-head"><div><p class="eyebrow">Личный доступ</p><h1>Мой компьютер</h1></div></div>
+      <article id="pc-panel" class="sheet pc-panel">
+        <div class="pc-status"><strong id="pc-state" role="status">Отключено</strong><span id="pc-latency"></span></div>
+        <div class="pc-controls">
+          <button id="pc-connect" type="button" class="primary">Подключить</button>
+          <button id="pc-retry" type="button" class="secondary" disabled>Переподключить</button>
+          <button id="pc-stop" type="button" class="secondary" disabled>Отключить</button>
+          <button id="pc-full" type="button" class="secondary" disabled>На весь экран</button>
+          <button id="pc-browser" type="button" class="secondary">Открыть в браузере</button>
+        </div>
+        <p id="pc-note">Подключи телефон к личной сети Tailscale и открой пульт из Telegram.</p>
+        <div id="pc-screen" hidden></div>
+        <details><summary>Управление на телефоне</summary><p>Guacamole поддерживает сенсорную мышь, правый клик, прокрутку, масштабирование и экранную клавиатуру. Если встроенное окно не открывается, используй кнопку браузера. Для широкого экрана поверни телефон.</p></details>
+      </article>
     </section>
     <p id="access" class="access" hidden></p>
     <p id="feedback" class="sr" role="status"></p>
@@ -57,6 +72,7 @@
   <div class="bottom"><nav role="tablist" aria-label="Разделы">
     <button id="data-tab" type="button" role="tab" aria-controls="data-view" aria-selected="true"><span class="ico" data-icon="layers"></span>Данные</button>
     <button id="team-tab" type="button" role="tab" aria-controls="team-view" aria-selected="false" tabindex="-1"><span class="ico" data-icon="team"></span>Агенты</button>
+    <button id="pc-tab" type="button" role="tab" aria-controls="pc-view" aria-selected="false" tabindex="-1"><span class="ico" data-icon="screen"></span>Мой компьютер</button>
   </nav></div>
 </body>
 </html>
