@@ -30,7 +30,7 @@ try {
     await page.route(base+'**',async route=>{
       const name=new URL(route.request().url()).pathname.split('/').pop() || 'index.html';
       loaded.push(name);
-      const body=name==='config.js'?'window.OFFICE_CONFIG='+JSON.stringify({tunnel:api,desktop:privatePc}):await readFile(fileURLToPath(new URL(name,root)));
+      const body=name==='config.js'?'window.OFFICE_CONFIG='+JSON.stringify({tunnel:api,desktop:privatePc,trainingBot:'FixtureWorkerBot'}):await readFile(fileURLToPath(new URL(name,root)));
       await route.fulfill({contentType:name.endsWith('.html')?'text/html':name.endsWith('.css')?'text/css':'text/javascript',body});
     });
     let hits=0;const refreshes=[];
@@ -63,6 +63,12 @@ try {
     for (const text of ['output.mp4','FFmpeg','Сборка началась','Токены 0']) assert.match(await page.locator('#agents').innerText(),new RegExp(text));
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     await page.locator('#data-tab').click();
+    await page.locator('#tasks-tab').click();
+    assert.ok(await page.locator('#tasks-view').isVisible());
+    assert.ok(await page.locator('#team-view').isHidden());
+    assert.equal(await page.locator('[data-training]').count(),6);
+    assert.equal(await page.getByRole('link',{name:'Новая задача'}).getAttribute('href'),'https://t.me/FixtureWorkerBot?start=new');
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     await page.locator('#pc-tab').click();
     assert.ok(await page.locator('#pc-view').isVisible());
     assert.ok(await page.locator('#team-view').isHidden());
@@ -131,6 +137,9 @@ try {
     assert.match(await page.locator('#card').innerText(),/Почта доступна через личный сервер/);
     await page.locator('#skip').click();
     assert.match(await page.locator('#card').innerText(),/SBER/);
+    await page.locator('#tasks-tab').click();
+    assert.ok(await page.locator('#training-state').isVisible());
+    assert.ok(await page.locator('#training-menu').isHidden());
     await page.close();
   }
   console.log('Public data works without a Telegram session and when the private server fails');

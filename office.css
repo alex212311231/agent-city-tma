@@ -62,7 +62,7 @@ h2{font-size:20px;letter-spacing:-.045em}
 .access{margin-top:14px;border:1px solid var(--line);padding:12px 15px;border-radius:13px;font-size:13px;line-height:1.45;color:var(--mute)}.access a{color:var(--pine);font-weight:650}
 .bottom{pointer-events:none;position:fixed;bottom:0;left:0;right:0;z-index:5;display:flex;justify-content:center;padding:9px 18px calc(12px + env(safe-area-inset-bottom));background:linear-gradient(transparent,var(--paper) 60%)}
 .bottom nav{display:flex;border:1px solid #c9d4c6;border-radius:19px;background:#fafcf8;padding:4px;box-shadow:0 4px 18px #283b2c17;pointer-events:auto}
-.bottom button{border:0;background:transparent;color:var(--mute);display:flex;align-items:center;justify-content:center;gap:8px;font-size:14px;font-weight:650;min-width:123px;height:43px;border-radius:14px}
+.bottom button{border:0;background:transparent;color:var(--mute);display:flex;align-items:center;justify-content:center;gap:8px;font-size:14px;font-weight:650;min-width:clamp(64px,19vw,123px);height:43px;border-radius:14px}
 .bottom [aria-selected=true]{background:#e0ead8;color:var(--pine)}.sr{position:absolute;width:1px;height:1px;margin:-1px;clip-path:inset(50%);overflow:hidden}
 .pc-panel{padding:18px;display:grid;gap:14px}.pc-status{display:flex;justify-content:space-between;gap:8px}.pc-status span,.pc-panel p{color:var(--mute);font-size:14px;line-height:1.45}.pc-controls{display:flex;flex-wrap:wrap;gap:8px}.pc-controls button{min-height:44px;padding:8px 13px}.pc-panel details{font-size:14px}#pc-screen{background:#10231d;border-radius:12px;overflow:hidden}#pc-screen iframe{display:block;width:100%;height:min(64dvh,600px);border:0}#pc-screen:fullscreen iframe{height:100dvh}.bottom button:last-child{padding-inline:7px}.bottom button:last-child .ico{flex-shrink:0}
 @media(orientation:landscape) and (max-height:620px){#pc-screen iframe{height:72dvh}}
@@ -73,3 +73,10 @@ h2{font-size:20px;letter-spacing:-.045em}
 #preview {margin:16px 0}
 #video-status:empty {display:none}
 #clip {width:min(100%,340px);max-height:60dvh;border-radius:14px;background:#163328}
+
+.training-panel{padding:18px}
+.training-panel p{margin:8px 0 0;color:var(--mute);font-size:14px;line-height:1.45}
+.training-menu{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:9px;margin-top:12px}
+.training-menu a{display:flex;align-items:center;justify-content:center;text-align:center;padding:8px 10px}
+.training-menu a.secondary{border:1px solid var(--line)}
+@media(max-width:420px){.bottom button{flex-direction:column;gap:3px;font-size:11px;line-height:1.05}}

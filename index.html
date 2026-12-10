@@ -7,9 +7,9 @@
   <meta name="description" content="Пульт AI Hub — сводки источников и живой журнал агентов.">
   <title>Пульт · AI Hub</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='13' fill='%2310332c'/%3E%3Cpath d='M10 33l9-18h5l-9 18zm12 0 9-18h6l-9 18z' fill='%23c7ed83'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="./office.css?v=desktop1">
-  <script src="./config.js?v=desktop1" defer></script>
-  <script src="./office.js?v=desktop1" defer></script>
+  <link rel="stylesheet" href="./office.css?v=training1">
+  <script src="./config.js?v=training1" defer></script>
+  <script src="./office.js?v=training1" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -32,10 +32,26 @@
       <section id="saved" hidden><h2>Закреплено</h2><div id="pins"></div></section>
     </section>
     <section id="team-view" role="tabpanel" aria-labelledby="team-tab" hidden>
-      <div class="section-head"><div><p class="eyebrow">Журнал работы</p><h1>Агенты</h1></div><a class="icon-button" href="https://t.me/ClaudeNFications_bot" aria-label="Написать задание в Telegram" title="Написать задание в Telegram"><span class="ico" data-icon="send"></span></a></div>
+      <div class="section-head"><div><p class="eyebrow">Журнал работы</p><h1>Агенты</h1></div></div>
       <article id="lead" class="lead"></article>
-      <section class="owner-controls" aria-label="Личный пульт" id="owner-controls" hidden>
-        <h2>Личный пульт</h2>
+      <section><div class="list-head"><h2>Команда</h2><span id="count" class="count"></span></div><div id="agents"></div></section>
+    </section>
+    <section id="tasks-view" role="tabpanel" aria-labelledby="tasks-tab" hidden>
+      <div class="section-head"><div><h1>Задачи</h1></div><a class="icon-button" href="https://t.me/ClaudeNFications_bot" aria-label="Написать в AI Hub"><span class="ico" data-icon="send"></span></a></div>
+      <article class="sheet training-panel">
+        <h2>Учебные проекты</h2>
+        <p id="training-state" role="status">Подключение отдельного бота ожидает настройки.</p>
+        <div id="training-menu" class="training-menu" hidden>
+          <a class="primary" data-training="new">Новая задача</a>
+          <a class="secondary" data-training="active">Активные задачи</a>
+          <a class="secondary" data-training="ready">Готовые проекты</a>
+          <a class="secondary" data-training="catalog">Каталог продуктов</a>
+          <a class="secondary" data-training="health">Состояние системы</a>
+          <a class="secondary" data-training="costs">Расход ресурсов</a>
+        </div>
+      </article>
+      <section class="owner-controls" aria-label="Задачи команды" id="owner-controls" hidden>
+        <h2>Задачи команды</h2>
         <p id="owner-stamp"></p>
         <label style="grid-column:1/-1">Задание для Codex<textarea id="owner-task" rows="3" maxlength="6000" style="display:block;width:100%;margin-top:5px;font:inherit"></textarea></label>
         <button id="owner-add" class="primary" type="button">Добавить задание</button>
@@ -48,7 +64,6 @@
         <p id="owner-result" role="status"></p><div id="owner-queue" style="grid-column:1/-1"></div>
         <details style="grid-column:1/-1"><summary>Инструменты GitHub</summary><p><a href="https://github.com/alex212311231/ai-hub-control/actions/workflows/check.yml" target="_blank" rel="noopener noreferrer">Запуски проверок</a> · <a href="https://github.com/alex212311231/ai-hub-control/issues" target="_blank" rel="noopener noreferrer">Прежняя очередь</a></p></details>
       </section>
-      <section><div class="list-head"><h2>Команда</h2><span id="count" class="count"></span></div><div id="agents"></div></section>
     </section>
     <section id="pc-view" role="tabpanel" aria-labelledby="pc-tab" hidden>
       <div class="section-head"><div><p class="eyebrow">Личный доступ</p><h1>Мой компьютер</h1></div></div>
@@ -72,6 +87,7 @@
   <div class="bottom"><nav role="tablist" aria-label="Разделы">
     <button id="data-tab" type="button" role="tab" aria-controls="data-view" aria-selected="true"><span class="ico" data-icon="layers"></span>Данные</button>
     <button id="team-tab" type="button" role="tab" aria-controls="team-view" aria-selected="false" tabindex="-1"><span class="ico" data-icon="team"></span>Агенты</button>
+    <button id="tasks-tab" type="button" role="tab" aria-controls="tasks-view" aria-selected="false" tabindex="-1"><span class="ico" data-icon="layers"></span>Задачи</button>
     <button id="pc-tab" type="button" role="tab" aria-controls="pc-view" aria-selected="false" tabindex="-1"><span class="ico" data-icon="screen"></span>Мой компьютер</button>
   </nav></div>
 </body>

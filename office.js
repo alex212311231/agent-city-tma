@@ -352,7 +352,7 @@ box.addEventListener('keydown',e => {
   if (!['ArrowLeft','ArrowRight'].includes(e.key)) return;
   e.preventDefault();if(e.key==='ArrowRight') pin();else select(selected+1);
 });
-const tabs = [$('data-tab'),$('team-tab'),$('pc-tab')];
+const tabs = [$('data-tab'),$('team-tab'),$('tasks-tab'),$('pc-tab')];
 function showTab(active) {
   tabs.forEach((tab,i) => {tab.setAttribute('aria-selected',String(i===active));tab.tabIndex=i===active?0:-1;$(tab.getAttribute('aria-controls')).hidden=i!==active;});
   scrollTo(0,0);
@@ -361,6 +361,23 @@ tabs.forEach((tab,i) => {
   tab.onclick = () => showTab(i);
   tab.addEventListener('keydown',e => {if(['ArrowLeft','ArrowRight','Home','End'].includes(e.key)){e.preventDefault();const next=e.key==='Home'?0:e.key==='End'?tabs.length-1:(i+tabs.length+(e.key==='ArrowRight'?1:-1))%tabs.length;showTab(next);tabs[next].focus();}});
 });
+const trainingBot = window.OFFICE_CONFIG?.trainingBot;
+if (/^[a-zA-Z][a-zA-Z0-9_]{3,30}bot$/i.test(trainingBot ?? '') && trainingBot.toLowerCase() !== 'claudenfications_bot') {
+  for (const link of $('training-menu').querySelectorAll('[data-training]')) {
+    link.href = 'https://t.me/' + trainingBot + '?start=' + link.dataset.training;
+    link.addEventListener('click', event => {
+      const webApp = window.Telegram?.WebApp;
+      if (!webApp?.openTelegramLink) return;
+      event.preventDefault();
+      webApp.openTelegramLink(link.href);
+    });
+  }
+  $('training-state').hidden = true;
+  $('training-menu').hidden = false;
+}
+const requestedView = new URLSearchParams(location.search).get('view');
+if (requestedView === 'computer') showTab(tabs.indexOf($('pc-tab')));
+else if (requestedView === 'tasks') showTab(tabs.indexOf($('tasks-tab')));
 function enableTelegram() {
   const tg = window.Telegram?.WebApp;
   if (!tg) return;
