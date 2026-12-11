@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createInbox } from '../agent-city-tma/service/thread-inbox.mjs';
 import { createDashboard } from '../agent-city-tma/service/dashboard.mjs';
+import { createHub } from '../agent-city-tma/service/hub.mjs';
 import { officeLog } from './office-log.mjs';
 import { cityMarket } from './city-market.mjs';
 import { safeCode, safeLog } from './city-telemetry.mjs';
@@ -21,6 +22,7 @@ const root = new URL('../', import.meta.url);
 const privateRuntime = fileURLToPath(new URL('runtime/', root));
 const submitBuild = createInbox(privateRuntime);
 const dashboard = createDashboard(privateRuntime);
+const hub = createHub(privateRuntime);
 const statePath = fileURLToPath(new URL('status.json', root));
 const tempPath = statePath + '.tmp';
 const port = 8765;
@@ -74,7 +76,7 @@ function sameToken(left, right) {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-function isOwner(initData) {
+function isOwner(initData, maxAge = 43200) {
   if (typeof initData !== 'string' || initData.length > 7500) return false;
   const params = new URLSearchParams(initData);
   if (new Set(params.keys()).size !== [...params].length) return false;
@@ -86,7 +88,7 @@ function isOwner(initData) {
   const expected = createHmac('sha256', secret).update(fields.map(([key, value]) => key + '=' + value).join('\n')).digest('hex');
   if (!sameToken(hash, expected)) return false;
   const age = Math.floor(Date.now() / 1000) - Number(params.get('auth_date'));
-  if (!Number.isFinite(age) || age < -30 || age > 43200) return false;
+  if (!Number.isFinite(age) || age < -30 || age > maxAge) return false;
   try {
     return String(JSON.parse(params.get('user')).id) === owner;
   } catch {
@@ -198,6 +200,34 @@ const server = createServer(async (req, res) => {
       officeLog('error', 'Ошибка журнала заданий: ' + (error.code ?? error.name));
       return json(res, 503, { error: 'Сервис заданий временно недоступен.' });
     }
+  }
+  if (url === '/api/hub') {
+    if (method === 'OPTIONS') {
+      res.writeHead(204, { 'access-control-allow-methods':'GET, POST', 'access-control-allow-headers':'authorization, content-type', 'access-control-max-age':'600' });
+      return res.end();
+    }
+    const auth = req.headers.authorization ?? '';
+    if (!origin || !auth.startsWith('tma ') || !isOwner(auth.slice(4), method === 'POST' ? 900 : 43200)) {
+      return json(res,401,{error:'Открой пульт из личного Telegram.'});
+    }
+    if (method === 'GET') {
+      try { return json(res,200,await hub.snapshot(state)); }
+      catch { return json(res,503,{error:'Карта проектов временно недоступна.'}); }
+    }
+    if (method === 'POST') {
+      if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] ?? '')) {
+        return json(res,415,{error:'Unsupported content type'});
+      }
+      let request;
+      try { request = await readBody(req,256); }
+      catch { return json(res,400,{error:'Invalid action'}); }
+      if (!request || Object.keys(request).length !== 1 || typeof request.action !== 'string') {
+        return json(res,400,{error:'Invalid action'});
+      }
+      const code = await hub.act(request.action);
+      return json(res,code,{ok:code===200});
+    }
+    return json(res,405,{error:'Method not allowed'});
   }
   if (url === '/health' && method === 'GET') return json(res, 200, { ok: true });
   if ((url === '/api/status' || dashboardURL || preview) && method === 'GET') {

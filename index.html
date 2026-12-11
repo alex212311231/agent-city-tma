@@ -7,9 +7,9 @@
   <meta name="description" content="Пульт AI Hub — сводки источников и живой журнал агентов.">
   <title>Пульт · AI Hub</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='13' fill='%2310332c'/%3E%3Cpath d='M10 33l9-18h5l-9 18zm12 0 9-18h6l-9 18z' fill='%23c7ed83'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="./office.css?v=training1">
-  <script src="./config.js?v=training1" defer></script>
-  <script src="./office.js?v=training1" defer></script>
+  <link rel="stylesheet" href="./office.css?v=hub2">
+  <script src="./config.js?v=hub2" defer></script>
+  <script src="./office.js?v=hub2" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -19,7 +19,43 @@
     </div>
   </header>
   <main>
-    <section id="data-view" role="tabpanel" aria-labelledby="data-tab">
+    <section id="home-view" role="tabpanel" aria-labelledby="home-tab">
+      <header class="hub-header"><h1>Пульт управления</h1><p>Задачи, проекты и компьютер</p></header>
+      <div class="hub-grid">
+        <button type="button" data-go="tasks"><span class="ico" data-icon="team"></span><strong>ИИ-агент</strong><small>Задания и готовые файлы</small></button>
+        <button type="button" data-go="moex"><span class="ico" data-icon="chart"></span><strong>MOEX</strong><small>Котировки и сводки рынка</small></button>
+        <button type="button" data-go="projects"><span class="ico" data-icon="folder"></span><strong>Мои проекты</strong><small>Карта разработок и запуск</small></button>
+        <button type="button" data-go="computer"><span class="ico" data-icon="screen"></span><strong>Мой компьютер</strong><small>Подключение с телефона</small></button>
+        <button type="button" data-go="ideas"><span class="ico" data-icon="spark"></span><strong>Мои идеи</strong><small>Что ещё можно продолжить</small></button>
+        <button type="button" data-go="system"><span class="ico" data-icon="pulse"></span><strong>Система</strong><small>Ресурсы, лимиты и сервисы</small></button>
+      </div>
+    </section>
+    <section id="projects-view" class="hub-detail" hidden>
+      <button class="hub-back" type="button" data-go="home">‹ Главная</button>
+      <div class="section-head"><h1 tabindex="-1">Мои проекты</h1></div>
+      <label class="hub-filter">Категория <select id="project-filter"><option value="">Все проекты</option><option value="active">Активные</option><option value="ready">Готовые</option><option value="unfinished">Незавершённые</option><option value="abandoned">Отложенные</option><option value="duplicate">Дублирующиеся</option></select></label>
+      <div id="project-list"></div>
+    </section>
+    <section id="ideas-view" class="hub-detail" hidden>
+      <button class="hub-back" type="button" data-go="home">‹ Главная</button>
+      <div class="section-head"><h1 tabindex="-1">Мои идеи</h1></div>
+      <div id="idea-list"></div>
+    </section>
+    <section id="system-view" class="hub-detail" hidden>
+      <button class="hub-back" type="button" data-go="home">‹ Главная</button>
+      <div class="section-head"><h1 tabindex="-1">Система</h1><button id="hub-sync" type="button" class="secondary">Обновить</button></div>
+      <div id="system-info"></div>
+      <a class="secondary hub-limits" href="https://t.me/ClaudeNFications_bot">Лимиты в Telegram · /limits</a>
+      <div id="hub-actions" class="hub-actions" hidden>
+        <button type="button" class="secondary" data-service="start_worker">Запустить Worker</button>
+        <button type="button" class="secondary" data-service="pause_worker">Пауза очереди</button>
+        <button type="button" class="secondary" data-service="resume_worker">Продолжить очередь</button>
+        <button type="button" class="secondary" data-service="refresh_moex">Обновить MOEX</button>
+        <button type="button" class="secondary" data-service="refresh_radar">Запустить Радар</button>
+      </div>
+      <p id="hub-action-result" role="status"></p>
+    </section>
+    <section id="data-view" role="tabpanel" aria-labelledby="data-tab" hidden>
       <div class="section-head"><div><p class="eyebrow" id="today"></p><h1>Данные</h1></div><button id="sync" class="icon-button" type="button" title="Обновить сводки" aria-label="Обновить сводки"></button></div>
       <div class="deck">
         <article id="card" class="sheet" aria-label="Карточка источника" tabindex="0"></article>
@@ -78,14 +114,15 @@
         </div>
         <p id="pc-note">Подключи телефон к личной сети Tailscale и открой пульт из Telegram.</p>
         <div id="pc-screen" hidden></div>
-        <details><summary>Управление на телефоне</summary><p>Guacamole поддерживает сенсорную мышь, правый клик, прокрутку, масштабирование и экранную клавиатуру. Если встроенное окно не открывается, используй кнопку браузера. Для широкого экрана поверни телефон.</p></details>
+        <details><summary>Подключение с телефона</summary><ol><li>Установи <a href="https://tailscale.com/docs/install/android" target="_blank" rel="noopener noreferrer">Tailscale для Android</a>.</li><li>Войди тем же аккаунтом Tailscale, что и на ПК, включи VPN и проверь, что ПК появился в списке устройств.</li><li>Вернись сюда из личного Telegram. Когда приватный шлюз запущен, нажми «Подключить» или открой сессию в браузере.</li></ol><p>Guacamole поддерживает сенсорную мышь, правый клик, прокрутку, масштабирование и экранную клавиатуру.</p></details>
       </article>
     </section>
     <p id="access" class="access" hidden></p>
     <p id="feedback" class="sr" role="status"></p>
   </main>
   <div class="bottom"><nav role="tablist" aria-label="Разделы">
-    <button id="data-tab" type="button" role="tab" aria-controls="data-view" aria-selected="true"><span class="ico" data-icon="layers"></span>Данные</button>
+    <button id="home-tab" type="button" role="tab" aria-controls="home-view projects-view ideas-view system-view" aria-selected="true"><span class="ico" data-icon="layers"></span>Главная</button>
+    <button id="data-tab" type="button" role="tab" aria-controls="data-view" aria-selected="false" tabindex="-1"><span class="ico" data-icon="chart"></span>Данные</button>
     <button id="team-tab" type="button" role="tab" aria-controls="team-view" aria-selected="false" tabindex="-1"><span class="ico" data-icon="team"></span>Агенты</button>
     <button id="tasks-tab" type="button" role="tab" aria-controls="tasks-view" aria-selected="false" tabindex="-1"><span class="ico" data-icon="layers"></span>Задачи</button>
     <button id="pc-tab" type="button" role="tab" aria-controls="pc-view" aria-selected="false" tabindex="-1"><span class="ico" data-icon="screen"></span>Мой компьютер</button>

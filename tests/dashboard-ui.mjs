@@ -39,10 +39,43 @@ try {
       hits++;refreshes.push(new URL(route.request().url()).searchParams.get('refresh'));
       await route.fulfill({headers:{'access-control-allow-origin':new URL(base).origin},json:fixture});
     });
+    const commands=[];
+    await page.route(api+'/api/hub',async route=>{
+      const request=route.request();
+      const headers={'access-control-allow-origin':new URL(base).origin,'access-control-allow-headers':'authorization,content-type','access-control-allow-methods':'GET,POST,OPTIONS'};
+      if(request.method()==='OPTIONS') return route.fulfill({status:204,headers});
+      assert.equal(request.headers().authorization,'tma test-signature');
+      if(request.method()==='POST') {
+        commands.push(request.postDataJSON().action);
+        return route.fulfill({headers,json:{ok:true}});
+      }
+      await route.fulfill({headers,json:{
+        projects:[{id:'one',name:'Проект проверки',status:'active',remaining:'Запустить тесты'}],
+        ideas:[{title:'Проверяемая идея',project:'one'}],
+        resources:{cpu:12,ramUsedMiB:4096,ramTotalMiB:8192},worker:{running:true,paused:false,active:1},
+      }});
+    });
     await page.goto(base);
     await page.waitForSelector('#connection[data-state=online]',{timeout:10000}).catch(error=>{
       throw new Error(errors.join('\n') || error.message);
     });
+    assert.ok(await page.locator('#home-view').isVisible());
+    await page.getByRole('button',{name:/Мои проекты/}).click();
+    await page.getByText('Проект проверки',{exact:true}).click();
+    assert.match(await page.locator('#project-list').innerText(),/Запустить тесты/);
+    await page.locator('#project-filter').selectOption('duplicate');
+    assert.match(await page.locator('#project-list').innerText(),/пусто/);
+    await page.getByRole('button',{name:/Главная/}).first().click();
+    await page.getByRole('button',{name:/Мои идеи/}).click();
+    await page.getByRole('button',{name:'Открыть проект'}).click();
+    assert.match(await page.locator('#project-list').innerText(),/Запустить тесты/);
+    await page.locator('#home-tab').click();
+    await page.getByRole('button',{name:/Система/}).click();
+    assert.match(await page.locator('#system-info').innerText(),/12%/);
+    await page.getByRole('button',{name:'Запустить Worker'}).click();
+    await page.waitForFunction(()=>document.querySelector('#hub-action-result').textContent==='Команда принята.');
+    assert.deepEqual(commands,['start_worker']);
+    await page.locator('#data-tab').click();
     assert.equal(await page.locator('#card h2').innerText(),'Радар');
     if(mobile){
       const cdp=await ctx.newCDPSession(page);
@@ -99,7 +132,7 @@ try {
     assert.equal(revoked,2);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     await page.locator('#pc-tab').press('Home');
-    assert.ok(await page.locator('#data-view').isVisible());
+    assert.ok(await page.locator('#home-view').isVisible());
     assert.equal(new Set(loaded).size,4);
     assert.ok(hits>=2);assert.ok(refreshes.includes('radar'));
     if(process.env.DASHBOARD_SHOTS) await page.screenshot({path:process.env.DASHBOARD_SHOTS+'/'+(mobile?'mobile':'desktop')+'.png'});
@@ -129,9 +162,14 @@ try {
       assert.equal(route.request().headers().authorization,undefined);
       await route.fulfill({json:publicData});
     });
+    await page.route(api+'/api/hub',async route=>{
+      assert.ok(signed);
+      await route.fulfill({status:503,json:{error:'Unavailable'}});
+    });
     await page.goto(base);
     await page.waitForSelector('#connection[data-state=public]');
     assert.equal(privateRequests,signed?1:0);
+    await page.locator('#data-tab').click();
     assert.match(await page.locator('#card').innerText(),/События/);
     await page.locator('#skip').click();
     assert.match(await page.locator('#card').innerText(),/Почта доступна через личный сервер/);

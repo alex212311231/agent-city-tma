@@ -80,3 +80,31 @@ h2{font-size:20px;letter-spacing:-.045em}
 .training-menu a{display:flex;align-items:center;justify-content:center;text-align:center;padding:8px 10px}
 .training-menu a.secondary{border:1px solid var(--line)}
 @media(max-width:420px){.bottom button{flex-direction:column;gap:3px;font-size:11px;line-height:1.05}}
+.hub-header{background:#16372c;color:#f6faf1;padding:clamp(23px,6vw,43px);border-radius:24px;margin-bottom:12px}
+.hub-header h1{font-size:clamp(28px,6vw,47px);letter-spacing:-.05em;line-height:1.02}
+.hub-header p{margin:8px 0 0;color:#d0dfcc}
+.hub-grid,.hub-meters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.hub-grid button{display:grid;text-align:left;justify-items:start;gap:5px;align-content:center;min-height:110px;padding:13px;border:1px solid #d5dfd0;border-radius:16px;background:#fcfdf9;color:var(--pine)}
+.hub-grid button:hover{border-color:#6c8c76;background:#eef5e9}
+.hub-grid .ico{background:#e8f0df;width:30px;height:30px;border-radius:9px;display:grid;place-items:center}
+.hub-grid strong{font-size:clamp(15px,3vw,19px);letter-spacing:-.02em}
+.hub-grid small,.hub-meta,.hub-empty{color:var(--mute)}
+.hub-back,.hub-idea{border:0;background:transparent;color:var(--pine);min-height:40px;padding:0 3px;text-decoration:underline;text-underline-offset:3px}
+.hub-detail .section-head{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.hub-filter{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:10px}
+.hub-filter select{font:inherit;padding:7px;border:1px solid var(--line);border-radius:8px;background:#fff;color:inherit}
+.hub-project,.hub-meter{padding:14px;margin-bottom:9px;overflow-wrap:anywhere}
+.hub-project summary{cursor:pointer;font-weight:650;padding-block:4px}
+.hub-project h2{margin-bottom:5px}
+.hub-project p{margin:6px 0}
+.hub-project dl{display:grid;grid-template-columns:minmax(83px,.35fr) minmax(0,1fr);gap:7px;margin:12px 0}
+.hub-project dd,.hub-meter dd{margin:0}
+.hub-project dt,.hub-meter dt{color:var(--mute);font-size:13px}
+.hub-project .secondary{margin-right:5px;margin-bottom:5px}
+.hub-meta{font-size:13px}
+.hub-meter{margin:0}
+.hub-meter dd{margin-top:5px;font-weight:650}
+.hub-limits{margin-block:10px}
+.hub-actions{display:flex;gap:6px;flex-wrap:wrap}
+.bottom button{min-width:clamp(56px,16vw,112px)}
+@media(max-width:560px){.bottom nav{width:100%;max-width:460px}.bottom button{flex-direction:column;gap:3px;font-size:11px;line-height:1.05;flex:1;min-width:0}}

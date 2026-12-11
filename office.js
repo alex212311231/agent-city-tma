@@ -42,7 +42,11 @@ const icons = {
   close:'<path d="m6 6 12 12M18 6 6 18"/>', send:'<path d="m3 10 18-7-6 18-4-7-8-4zm8 4L21 3"/>',
   layers:'<path d="m12 3 9 5-9 5-9-5zM3 12l9 5 9-5M3 16l9 5 9-5"/>',
   team:'<circle cx="9" cy="8" r="3"/><path d="M2 20v-2a6 6 0 0 1 12 0v2M16 5a3 3 0 0 1 0 6m1 3a5 5 0 0 1 5 5v1"/>',
-  screen:'<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/>'
+  screen:'<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/>',
+  chart:'<path d="M4 20V4m0 16h16M8 15l4-5 4 2 4-6"/>',
+  folder:'<path d="M3 19V5h6l2 3h10v11z"/>',
+  spark:'<path d="M9 18h6m-5 3h4M8 14a6 6 0 1 1 8 0l-1 2H9z"/>',
+  pulse:'<path d="M3 12h4l3-7 4 14 3-7h4"/>',
 };
 function graphic(shape, box, cls) {
   const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
@@ -352,45 +356,196 @@ box.addEventListener('keydown',e => {
   if (!['ArrowLeft','ArrowRight'].includes(e.key)) return;
   e.preventDefault();if(e.key==='ArrowRight') pin();else select(selected+1);
 });
-const tabs = [$('data-tab'),$('team-tab'),$('tasks-tab'),$('pc-tab')];
-function showTab(active) {
-  tabs.forEach((tab,i) => {tab.setAttribute('aria-selected',String(i===active));tab.tabIndex=i===active?0:-1;$(tab.getAttribute('aria-controls')).hidden=i!==active;});
+const tabs = [$('home-tab'),$('data-tab'),$('team-tab'),$('tasks-tab'),$('pc-tab')];
+const details = ['projects','ideas','system'];
+let currentDetail, hubSnapshot, hubPending, activeService;
+function showTab(active, detail) {
+  currentDetail = detail;
+  tabs.forEach((tab,i) => {
+    tab.setAttribute('aria-selected',String(i===active));
+    tab.tabIndex=i===active?0:-1;
+    for (const id of tab.getAttribute('aria-controls').split(' ')) $(id).hidden=i!==active || id!==(detail ? detail+'-view' : tab.getAttribute('aria-controls').split(' ')[0]);
+  });
   scrollTo(0,0);
+  if (detail) {
+    $(detail+'-view').querySelector('h1').focus({preventScroll:true});
+    renderHub();
+    void readHub();
+  }
 }
 tabs.forEach((tab,i) => {
   tab.onclick = () => showTab(i);
   tab.addEventListener('keydown',e => {if(['ArrowLeft','ArrowRight','Home','End'].includes(e.key)){e.preventDefault();const next=e.key==='Home'?0:e.key==='End'?tabs.length-1:(i+tabs.length+(e.key==='ArrowRight'?1:-1))%tabs.length;showTab(next);tabs[next].focus();}});
 });
-const trainingBot = window.OFFICE_CONFIG?.trainingBot;
-if (/^[a-zA-Z][a-zA-Z0-9_]{3,30}bot$/i.test(trainingBot ?? '') && trainingBot.toLowerCase() !== 'claudenfications_bot') {
+function trainingLinks(trainingBot) {
+  if (!/^[a-zA-Z][a-zA-Z0-9_]{3,30}bot$/i.test(trainingBot ?? '') || trainingBot.toLowerCase() === 'claudenfications_bot') return;
   for (const link of $('training-menu').querySelectorAll('[data-training]')) {
     link.href = 'https://t.me/' + trainingBot + '?start=' + link.dataset.training;
-    link.addEventListener('click', event => {
+    link.onclick = event => {
       const webApp = window.Telegram?.WebApp;
       if (!webApp?.openTelegramLink) return;
       event.preventDefault();
       webApp.openTelegramLink(link.href);
-    });
+    };
   }
   $('training-state').hidden = true;
   $('training-menu').hidden = false;
 }
+trainingLinks(window.OFFICE_CONFIG?.trainingBot);
+
+function openSection(name) {
+  if (details.includes(name)) return showTab(0,name);
+  if (name==='computer') name='pc';
+  if (name==='moex') {
+    const index = cards.findIndex(card=>card.id==='moex');
+    if(index>=0) select(index);
+    name='data';
+  }
+  const index = tabs.indexOf($(name+'-tab'));
+  if (index >= 0) showTab(index);
+}
+document.querySelectorAll('[data-go]').forEach(button => button.onclick = () => openSection(button.dataset.go));
+const projectStates = {active:'Активный',ready:'Готов',unfinished:'Незавершён',abandoned:'Отложен',duplicate:'Дублируется'};
+const fields = [['goal','Задумка'],['built','Реализовано'],['verified','Проверено'],['remaining','Осталось'],['path','Файлы'],['launch','Запуск'],['resources','Ресурсы'],['decision','Решение']];
+function renderProjects() {
+  const list = $('project-list');
+  if (!hubSnapshot) return;
+  const projects = hubSnapshot.projects.filter(project => !$('project-filter').value || project.status === $('project-filter').value);
+  list.replaceChildren(...projects.map(project => {
+    const row = el('details','sheet hub-project');
+    row.append(el('summary','',project.name));
+    const metadata = [projectStates[project.status],project.priority && project.priority.toUpperCase()].filter(Boolean);
+    const heading = el('p','hub-meta',metadata.join(' · '));
+    const values = el('dl');
+    for (const [key,label] of fields) if (project[key]) values.append(el('dt','',label),el('dd','',project[key]));
+    row.append(heading,values);
+    try {
+      const url = new URL(project.url);
+      if (url.protocol==='https:' && ['github.com','t.me','alex212311231.github.io'].includes(url.hostname)) {
+        const link = el('a','secondary','Открыть');
+        link.href=url.href;
+        link.target='_blank';
+        link.rel='noopener noreferrer';
+        row.append(link);
+      }
+    } catch { /* Projects may only have a local path. */ }
+    const button = el('button','secondary','Продолжить в ИИ-агенте');
+    button.type='button';
+    button.onclick=()=>{
+      openSection('tasks');
+      if ($('owner-controls').hidden) return;
+      const draft = $('owner-task');
+      if (!draft.value.trim()) draft.value='Продолжи проект «'+project.name+'». Следующий шаг: '+(project.remaining || project.decision || project.goal);
+      draft.focus();
+    };
+    row.append(button);
+    return row;
+  }));
+  if (!projects.length) list.append(el('p','hub-empty','В этой категории пока пусто.'));
+}
+$('project-filter').onchange=renderProjects;
+function renderHub(message) {
+  if (!hubSnapshot) {
+    const text=message || (initData && endpoint ? 'Загрузка…' : 'Открой AI Hub из личного чата с ботом.');
+    for(const id of ['project-list','idea-list','system-info']) $(id).replaceChildren(el('p','hub-empty',text));
+    $('hub-actions').hidden=true;
+    return;
+  }
+  if (currentDetail==='projects') renderProjects();
+  if (currentDetail==='ideas') {
+    const scope = el('details','sheet hub-project');
+    scope.append(el('summary','','Источники истории'),el('p','',hubSnapshot.sources?.read || ''));
+    if (hubSnapshot.sources?.missing) scope.append(el('p','', 'Недоступно · '+hubSnapshot.sources.missing));
+    $('idea-list').replaceChildren(...hubSnapshot.ideas.map(idea=>{
+      const row = el('article','sheet hub-project');
+      const button = el('button','hub-idea','Открыть проект');
+      button.type='button';
+      button.onclick=()=>{
+        $('project-filter').value='';
+        openSection('projects');
+        const index = hubSnapshot.projects.findIndex(project=>project.id===idea.project);
+        const target = $('project-list').children[index];
+        if (target) { target.open=true;target.querySelector('summary').focus(); }
+      };
+      row.append(el('h2','',idea.title),el('p','',idea.detail));
+      if (hubSnapshot.projects.some(project=>project.id===idea.project)) row.append(button);
+      return row;
+    }),scope);
+  }
+  if (currentDetail==='system') {
+    const { resources:r, worker:w, services:s }=hubSnapshot;
+    const meters=el('dl','hub-meters');
+    const values=[
+      ['CPU', r?.cpu==null?'—':r.cpu+'%'],
+      ['Оперативная память',r?`${r.ramUsedMiB} / ${r.ramTotalMiB} МиБ`:'—'],
+      ['GPU',r?.graphics?`${r.graphics.load}% · ${r.graphics.usedMiB} / ${r.graphics.totalMiB} МиБ`:'—'],
+      ['Свободно на диске',r?.diskFreeGiB==null?'—':r.diskFreeGiB+' ГиБ'],
+      ['Worker',w?`${w.running?'В работе':'Нет сигнала'} · ${w.paused?'пауза':'очередь открыта'} · ${w.active} задач`:'Нет данных'],
+      ['Обновление MOEX',formatTime(s?.moex,stampFmt) || '—'],
+      ['Обновление Радара',formatTime(s?.radar,stampFmt) || '—'],
+    ];
+    for(const [label,value] of values) {
+      const meter=el('div','sheet hub-meter');
+      meter.append(el('dt','',label),el('dd','',value));meters.append(meter);
+    }
+    $('system-info').replaceChildren(meters,el('p','hub-meta',formatTime(r?.at,stampFmt)));
+    $('hub-actions').hidden=false;
+  }
+}
+async function hubRequest(action) {
+  const response=await fetch(new URL('/api/hub',endpoint),{
+    method:action?'POST':'GET',headers:{authorization:'tma '+initData,...(action?{'content-type':'application/json'}:{})},
+    body:action?JSON.stringify({action}):undefined,credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(7000),
+  });
+  if (!response.ok) throw Error(String(response.status));
+  return response.json();
+}
+function readHub() {
+  if (!initData || !endpoint || hubPending) return hubPending;
+  hubPending=hubRequest().then(snapshot=>{
+    if(!Array.isArray(snapshot.projects) || !Array.isArray(snapshot.ideas)) throw Error('catalog');
+    const first = !hubSnapshot;
+    hubSnapshot=snapshot;
+    trainingLinks(snapshot.trainingBot);
+    if (first || currentDetail==='system') renderHub();
+  }).catch(error=>{
+    if (!hubSnapshot) renderHub(error.message==='401'?'Открой AI Hub заново из личного чата с ботом.':'Личный сервер не ответил. Нажми «Главная» и попробуй снова.');
+  }).finally(()=>{ hubPending=undefined; });
+  return hubPending;
+}
+$('hub-sync').onclick=readHub;
+document.querySelectorAll('[data-service]').forEach(button=>button.onclick=async()=>{
+  if (activeService || !hubSnapshot) return;
+  const action=button.dataset.service;
+  if(action==='pause_worker' && !confirm('Приостановить запуск новых учебных задач?')) return;
+  activeService=action;
+  const result=$('hub-action-result');
+  button.disabled=true;
+  result.textContent='Отправляю…';
+  try {
+    await hubRequest(action);
+    result.textContent='Команда принята.';
+    await readHub();
+  } catch(error) {
+    result.textContent=error.message==='429'?'Подожди несколько секунд перед повтором.':error.message==='401'?'Открой AI Hub заново из Telegram.':'Сервис не принял команду.';
+  } finally { activeService=undefined;button.disabled=false; }
+});
 const requestedView = new URLSearchParams(location.search).get('view');
-if (requestedView === 'computer') showTab(tabs.indexOf($('pc-tab')));
-else if (requestedView === 'tasks') showTab(tabs.indexOf($('tasks-tab')));
+if (requestedView) openSection(requestedView);
 function enableTelegram() {
   const tg = window.Telegram?.WebApp;
   if (!tg) return;
   tg.ready();tg.expand();
   if (tg.isVersionAtLeast?.('7.7')) tg.disableVerticalSwipes?.();
-  if (tg.initData && !initData) { initData=tg.initData;void refresh(); }
+  if (tg.initData && !initData) { initData=tg.initData;void refresh();void readHub(); }
 }
 if (window.Telegram?.WebApp) enableTelegram();
 else if (launchData || /tgWebApp(?:Platform|Version)=/.test(location.hash)) {
   const sdk = document.createElement('script');sdk.src='https://telegram.org/js/telegram-web-app.js';sdk.onload=enableTelegram;document.head.append(sdk);
 }
-connection('loading');renderCard();renderTeam();void refresh();
+connection('loading');renderCard();renderTeam();void refresh();void readHub();
 setInterval(() => {if(!document.hidden && (initData || local)) void refresh();},ownerApi && !local ? 30000 : 4000);
+setInterval(() => { if (!document.hidden && currentDetail==='system') void readHub(); },15000);
 document.addEventListener('visibilitychange',() => {if(!document.hidden) void refresh();});
 
 'use strict';
