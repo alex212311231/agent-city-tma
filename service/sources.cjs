@@ -1,5 +1,10 @@
 'use strict';
 
+const { get } = require('node:https');
+const { readFile } = require('node:fs/promises');
+const { join } = require('node:path');
+const moexCertificate = join(__dirname, '../../runtime/moex-iss-ca.pem');
+
 
 
 const rubles = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB' });
@@ -13,13 +18,41 @@ const mailDate = new Intl.DateTimeFormat('ru-RU', {
 class SourceError extends Error {}
 
 async function json(url) {
-  const response = await fetch(url, {
-    headers: { Accept: 'application/json' },
-    signal: AbortSignal.timeout(11000),
+  if (url.origin !== 'https://iss.moex.com') throw new Error('Unexpected ISS origin.');
+  let ca;
+  try { ca = await readFile(moexCertificate); }
+  catch (error) { if (error.code !== 'ENOENT') throw error; }
+  const headers = { Accept: 'application/json' };
+  const signal = AbortSignal.timeout(11000);
+  if (!ca) {
+    const response = await fetch(url, { headers, signal, redirect: 'error' });
+    if (response.status === 429) throw new SourceError('Источник ограничил частоту запросов.');
+    if (!response.ok) throw new Error('Source request failed.');
+    return response.json();
+  }
+  return new Promise((resolve, reject) => {
+    const request = get(url, { ca, headers, signal }, response => {
+      if (response.statusCode !== 200) {
+        response.resume();
+        return reject(response.statusCode === 429
+          ? new SourceError('Источник ограничил частоту запросов.')
+          : new Error('Source request failed.'));
+      }
+      const chunks = [];
+      let size = 0;
+      response.on('data', chunk => {
+        size += chunk.length;
+        if (size > 1024 * 1024) response.destroy(new Error('ISS response too large.'));
+        else chunks.push(chunk);
+      });
+      response.on('error', reject);
+      response.on('end', () => {
+        try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); }
+        catch (error) { reject(error); }
+      });
+    });
+    request.on('error', reject);
   });
-  if (response.status === 429) throw new SourceError('Источник ограничил частоту запросов.');
-  if (!response.ok) throw new Error('Source request failed.');
-  return response.json();
 }
 
 function blockRows(block) {
