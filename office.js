@@ -240,17 +240,19 @@ async function ownerRequest(path,body) {
   return r.json();
 }
 const commandLabels={queued:'В очереди',claimed:'Передаётся',delivered:'Доставлено',review:'Требует проверки',cancelled:'Отменено'};
+const serviceLabels={start_worker:'Запуск Worker',pause_worker:'Пауза очереди',resume_worker:'Возобновление очереди',refresh_moex:'Обновление MOEX',refresh_radar:'Запуск Радара'};
 const modeNames={auto:'Автопилот',solo:'Соло',confirm:'С подтверждением'};
 async function readOwner() {
   const state=await ownerRequest('/owner');
   cloudState=state;
   $('owner-controls').hidden=false;
   const snapshot=state.snapshot;
+  if (snapshot?.hub) acceptHub(snapshot.hub, snapshot.syncedAt);
   $('owner-stamp').textContent='Режим команды — '+(modeNames[state.mode || snapshot?.mode]||'неизвестен')+'. Задания для домашнего Codex ждут включения ПК.';
   $('owner-stop').hidden=!snapshot?.activeId || Date.now()-Date.parse(snapshot.syncedAt)>300000;
   const nodes=state.items.slice().reverse().map(item=>{
     const row=el('div','row');
-    row.append(el('span','',item.kind==='mode'?modeNames[item.text]:item.kind==='stop'?'Остановка задачи':item.text),el('b','',commandLabels[item.state]));
+    row.append(el('span','',item.kind==='mode'?modeNames[item.text]:item.kind==='stop'?'Остановка задачи':item.kind==='service'?serviceLabels[item.text]:item.text),el('b','',commandLabels[item.state]));
     if(item.state==='queued'){const b=el('button','secondary','Отменить');b.onclick=()=>sendOwner('/owner/cancel',{id:item.id});row.append(b);}
     return row;
   });
@@ -358,7 +360,7 @@ box.addEventListener('keydown',e => {
 });
 const tabs = [$('home-tab'),$('data-tab'),$('team-tab'),$('tasks-tab'),$('pc-tab')];
 const details = ['projects','ideas','system'];
-let currentDetail, hubSnapshot, hubPending, activeService;
+let currentDetail, hubSnapshot, hubPending, activeService, cloudHubAt;
 function showTab(active, detail) {
   currentDetail = detail;
   tabs.forEach((tab,i) => {
@@ -488,8 +490,10 @@ function renderHub(message) {
       const meter=el('div','sheet hub-meter');
       meter.append(el('dt','',label),el('dd','',value));meters.append(meter);
     }
-    $('system-info').replaceChildren(meters,el('p','hub-meta',formatTime(r?.at,stampFmt)));
-    $('hub-actions').hidden=false;
+    const snapshotLabel = formatTime(r?.at,stampFmt);
+    const stale = cloudHubAt && Date.now()-Date.parse(cloudHubAt)>300000;
+    $('system-info').replaceChildren(meters,el('p','hub-meta',stale?'ПК давно не синхронизировался · '+snapshotLabel:snapshotLabel));
+    $('hub-actions').hidden=Boolean(stale);
   }
 }
 async function hubRequest(action) {
@@ -500,20 +504,28 @@ async function hubRequest(action) {
   if (!response.ok) throw Error(String(response.status));
   return response.json();
 }
+function acceptHub(snapshot, syncedAt) {
+  if(!Array.isArray(snapshot.projects) || !Array.isArray(snapshot.ideas)) return false;
+  const first = !hubSnapshot;
+  hubSnapshot=snapshot;
+  cloudHubAt=syncedAt;
+  trainingLinks(snapshot.trainingBot);
+  if (first || currentDetail==='system') renderHub();
+  return true;
+}
 function readHub() {
   if (!initData || !endpoint || hubPending) return hubPending;
-  hubPending=hubRequest().then(snapshot=>{
-    if(!Array.isArray(snapshot.projects) || !Array.isArray(snapshot.ideas)) throw Error('catalog');
-    const first = !hubSnapshot;
-    hubSnapshot=snapshot;
-    trainingLinks(snapshot.trainingBot);
-    if (first || currentDetail==='system') renderHub();
-  }).catch(error=>{
+  hubPending=(async()=>{
+    if (!local && ownerApi) {
+      try { if ((await readOwner())?.hub && hubSnapshot) return; } catch { /* Try the home server. */ }
+    }
+    if (!acceptHub(await hubRequest())) throw Error('catalog');
+  })().catch(error=>{
     if (!hubSnapshot) renderHub(error.message==='401'?'Открой AI Hub заново из личного чата с ботом.':'Личный сервер не ответил. Нажми «Главная» и попробуй снова.');
   }).finally(()=>{ hubPending=undefined; });
   return hubPending;
 }
-$('hub-sync').onclick=readHub;
+$('hub-sync').onclick=()=>void readHub();
 document.querySelectorAll('[data-service]').forEach(button=>button.onclick=async()=>{
   if (activeService || !hubSnapshot) return;
   const action=button.dataset.service;
@@ -523,11 +535,16 @@ document.querySelectorAll('[data-service]').forEach(button=>button.onclick=async
   button.disabled=true;
   result.textContent='Отправляю…';
   try {
-    await hubRequest(action);
-    result.textContent='Команда принята.';
+    if (cloudHubAt) {
+      await ownerRequest('/owner/add',{id:crypto.randomUUID(),kind:'service',text:action});
+      result.textContent='Команда в очереди ПК. Статус можно посмотреть в «Задачах».';
+    } else {
+      await hubRequest(action);
+      result.textContent='Команда принята.';
+    }
     await readHub();
   } catch(error) {
-    result.textContent=error.message==='429'?'Подожди несколько секунд перед повтором.':error.message==='401'?'Открой AI Hub заново из Telegram.':'Сервис не принял команду.';
+    result.textContent=error.message==='429'?'Подожди несколько секунд перед повтором.':['401','403'].includes(error.message)?'Открой AI Hub заново из Telegram.':'Сервис не принял команду.';
   } finally { activeService=undefined;button.disabled=false; }
 });
 const requestedView = new URLSearchParams(location.search).get('view');
@@ -543,7 +560,8 @@ if (window.Telegram?.WebApp) enableTelegram();
 else if (launchData || /tgWebApp(?:Platform|Version)=/.test(location.hash)) {
   const sdk = document.createElement('script');sdk.src='https://telegram.org/js/telegram-web-app.js';sdk.onload=enableTelegram;document.head.append(sdk);
 }
-connection('loading');renderCard();renderTeam();void refresh();void readHub();
+connection('loading');renderCard();renderTeam();void refresh();
+if (!ownerApi || local) void readHub();
 setInterval(() => {if(!document.hidden && (initData || local)) void refresh();},ownerApi && !local ? 30000 : 4000);
 setInterval(() => { if (!document.hidden && currentDetail==='system') void readHub(); },15000);
 document.addEventListener('visibilitychange',() => {if(!document.hidden) void refresh();});

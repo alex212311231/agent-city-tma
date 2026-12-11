@@ -4,6 +4,7 @@ import { cpus, freemem, totalmem } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { promisify } from 'node:util';
+import { setTimeout as delay } from 'node:timers/promises';
 
 const run = promisify(execFile);
 const taskActions = {
@@ -40,6 +41,7 @@ function cpuTotals() {
 export function createHub(runtime) {
   const index = join(runtime,'hub-projects.json');
   let sampled = cpuTotals();
+  let sampledAt = Date.now();
   let resources, againAt = 0, pending, busy = false;
   const recent = new Map();
   async function catalog() {
@@ -54,10 +56,12 @@ export function createHub(runtime) {
     if (pending) return pending;
     pending = (async () => {
       const disk = await statfs(runtime).catch(() => null);
+      if (Date.now()-sampledAt < 175) await delay(175);
       const snapshot = cpuTotals();
       const elapsed = snapshot.total - sampled.total;
       const usage = elapsed > 0 ? Math.round(100 * (1 - (snapshot.idle - sampled.idle) / elapsed)) : null;
       sampled = snapshot;
+      sampledAt = Date.now();
       let graphics;
       if (process.platform === 'win32' && process.env.SystemRoot) {
         try {
