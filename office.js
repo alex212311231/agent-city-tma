@@ -248,8 +248,10 @@ async function readOwner() {
   $('owner-controls').hidden=false;
   const snapshot=state.snapshot;
   if (snapshot?.hub) acceptHub(snapshot.hub, snapshot.syncedAt);
-  $('owner-stamp').textContent='Режим команды — '+(modeNames[state.mode || snapshot?.mode]||'неизвестен')+'. Задания для домашнего Codex ждут включения ПК.';
-  $('owner-stop').hidden=!snapshot?.activeId || Date.now()-Date.parse(snapshot.syncedAt)>300000;
+  const online=Boolean(snapshot?.syncedAt && Math.abs(Date.now()-Date.parse(snapshot.syncedAt))<=300000);
+  $('owner-stamp').textContent='Режим команды — '+(modeNames[state.mode || snapshot?.mode]||'неизвестен')+'. '+
+    (online?'Синхронизация с ПК · '+formatTime(snapshot.syncedAt,stampFmt):'Пока ПК не отвечает, задания остаются в очереди.');
+  $('owner-stop').hidden=!snapshot?.activeId || !online;
   const nodes=state.items.slice().reverse().map(item=>{
     const row=el('div','row');
     row.append(el('span','',item.kind==='mode'?modeNames[item.text]:item.kind==='stop'?'Остановка задачи':item.kind==='service'?serviceLabels[item.text]:item.text),el('b','',commandLabels[item.state]));
@@ -369,6 +371,10 @@ function showTab(active, detail) {
     for (const id of tab.getAttribute('aria-controls').split(' ')) $(id).hidden=i!==active || id!==(detail ? detail+'-view' : tab.getAttribute('aria-controls').split(' ')[0]);
   });
   scrollTo(0,0);
+  if (tabs[active].id==='tasks-tab') {
+    renderHistory();
+    void readHub();
+  }
   if (detail) {
     $(detail+'-view').querySelector('h1').focus({preventScroll:true});
     renderHub();
@@ -446,6 +452,52 @@ function renderProjects() {
   if (!projects.length) list.append(el('p','hub-empty','В этой категории пока пусто.'));
 }
 $('project-filter').onchange=renderProjects;
+const projectTitles={
+  'release-intake-bot':'Приём заявок','release-tabular-import':'Таблицы Excel и CSV',
+  'release-template-document':'Документы по шаблону','release-uptime-monitor':'Мониторинг сайта',
+  'release-web-notes':'Веб-заметки',
+};
+const taskStates={
+  running:'В работе', queued:'В очереди', blocked:'Приостановлено', approval:'Ждёт решения',
+  limit:'Лимит', done:'Готово', dead:'Ошибка', cancelled:'Отменено',
+};
+const taskStages={
+  claimed:'Получено',route:'Выбор исполнителя',generate:'Генерация',verify:'Проверка',repair:'Исправление',
+  package:'Упаковка',ready:'ZIP проверен',blocked:'Этап приостановлен',error:'Ошибка',
+};
+function callLabel(calls) {
+  if(!Number.isInteger(calls?.used)) return 'Нет замера';
+  if(calls.day && calls.day!==new Date().toISOString().slice(0,10)) return 'Ожидаем свежий замер';
+  return Number.isInteger(calls.limit)
+    ? 'Осталось '+Math.max(0,calls.limit-calls.used)+' из '+calls.limit
+    : 'Вызовов за сутки · '+calls.used;
+}
+function renderHistory() {
+  const root=$('worker-history');
+  if(!root) return;
+  const panels=[];
+  for(const [key,title] of [['worker','Очередь Worker'],['validation','Пробные запуски на ПК']]) {
+    const data=hubSnapshot?.[key];
+    if(!Array.isArray(data?.recent)) continue;
+    const panel=el('article','sheet hub-project');
+    const at=cloudHubAt || hubSnapshot.resources?.at;
+    panel.append(el('h2','',title));
+    if(at) panel.append(el('p','hub-meta','Снимок · '+formatTime(at,stampFmt)));
+    if(!data.recent.length) panel.append(el('p','hub-empty','Задач пока нет.'));
+    for (const task of data.recent) {
+      const row=el('div','row');
+      const label=projectTitles[task.project] || (task.id?'Задача № '+task.id:'Учебный проект');
+      row.append(el('span','',label),el('b','',taskStates[task.status]||'Нет данных'));
+      const hint=task.status==='approval' ? (key==='worker'?'Проверь ZIP в разделе «Готовые проекты»':'Проверь ZIP на ПК в окне «Продолжить»')
+        : task.status==='limit' ? 'Проверь лимиты в разделе «Система»' : taskStages[task.stage];
+      row.append(el('small','',[hint,task.at && formatTime(task.at*1000,stampFmt)].filter(Boolean).join(' · ')));
+      panel.append(row);
+    }
+    panels.push(panel);
+  }
+  root.replaceChildren(...panels);
+  root.hidden=!panels.length;
+}
 function renderHub(message) {
   if (!hubSnapshot) {
     const text=message || (initData && endpoint ? 'Загрузка…' : 'Открой AI Hub из личного чата с ботом.');
@@ -482,7 +534,9 @@ function renderHub(message) {
       ['Оперативная память',r?`${r.ramUsedMiB} / ${r.ramTotalMiB} МиБ`:'—'],
       ['GPU',r?.graphics?`${r.graphics.load}% · ${r.graphics.usedMiB} / ${r.graphics.totalMiB} МиБ`:'—'],
       ['Свободно на диске',r?.diskFreeGiB==null?'—':r.diskFreeGiB+' ГиБ'],
-      ['Worker',w?`${w.running?'В работе':'Нет сигнала'} · ${w.paused?'пауза':'очередь открыта'} · ${w.active} задач`:'Нет данных'],
+      ['Worker',w?`${w.running?'На связи':'Нет сигнала'} · ${w.paused?'пауза':'очередь открыта'} · задач — ${w.active}`:'Нет данных'],
+      ['Вызовы Worker',callLabel(w?.calls)],
+      ...(hubSnapshot.validation ? [['Пробные вызовы',callLabel(hubSnapshot.validation.calls)]] : []),
       ['Обновление MOEX',formatTime(s?.moex,stampFmt) || '—'],
       ['Обновление Радара',formatTime(s?.radar,stampFmt) || '—'],
     ];
@@ -491,8 +545,9 @@ function renderHub(message) {
       meter.append(el('dt','',label),el('dd','',value));meters.append(meter);
     }
     const snapshotLabel = formatTime(r?.at,stampFmt);
-    const stale = cloudHubAt && Date.now()-Date.parse(cloudHubAt)>300000;
-    $('system-info').replaceChildren(meters,el('p','hub-meta',stale?'ПК давно не синхронизировался · '+snapshotLabel:snapshotLabel));
+    const stale = cloudHubAt && !(Math.abs(Date.now()-Date.parse(cloudHubAt))<=300000);
+    $('system-info').replaceChildren(meters,el('p','hub-meta','Локальные счётчики за сутки. Обновление в 05:00 ЕКБ. Остаток подписки ChatGPT здесь недоступен.'),
+      el('p','hub-meta',stale?'ПК давно не синхронизировался · '+snapshotLabel:snapshotLabel));
     $('hub-actions').hidden=Boolean(stale);
   }
 }
@@ -510,6 +565,7 @@ function acceptHub(snapshot, syncedAt) {
   hubSnapshot=snapshot;
   cloudHubAt=syncedAt;
   trainingLinks(snapshot.trainingBot);
+  if (!$('tasks-view').hidden) renderHistory();
   if (first || currentDetail==='system') renderHub();
   return true;
 }
@@ -521,6 +577,10 @@ function readHub() {
     }
     if (!acceptHub(await hubRequest())) throw Error('catalog');
   })().catch(error=>{
+    if(['401','403'].includes(error.message)) {
+      hubSnapshot=cloudHubAt=undefined;
+      renderHistory();
+    }
     if (!hubSnapshot) renderHub(error.message==='401'?'Открой AI Hub заново из личного чата с ботом.':'Личный сервер не ответил. Нажми «Главная» и попробуй снова.');
   }).finally(()=>{ hubPending=undefined; });
   return hubPending;
@@ -563,7 +623,10 @@ else if (launchData || /tgWebApp(?:Platform|Version)=/.test(location.hash)) {
 connection('loading');renderCard();renderTeam();void refresh();
 if (!ownerApi || local) void readHub();
 setInterval(() => {if(!document.hidden && (initData || local)) void refresh();},ownerApi && !local ? 30000 : 4000);
-setInterval(() => { if (!document.hidden && currentDetail==='system') void readHub(); },15000);
+setInterval(() => {
+  if (!document.hidden && (currentDetail==='system' || !$('tasks-view').hidden) &&
+      (local || !ownerApi || !cloudState?.snapshot?.hub)) void readHub();
+},15000);
 document.addEventListener('visibilitychange',() => {if(!document.hidden) void refresh();});
 
 'use strict';

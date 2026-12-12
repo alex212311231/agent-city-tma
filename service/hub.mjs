@@ -14,17 +14,53 @@ const taskActions = {
 };
 const queueActions = { pause_worker: 1, resume_worker: 0 };
 
-function readDatabase(path) {
+// Read only the counters and stages needed for the private owner view.
+// Never serialize descriptions, file paths, prompts, error text or raw events.
+function activity(db, dailyCalls) {
+  const result = {};
+  const now = new Date();
+  const day = now.toISOString().slice(0,10);
+  try {
+    const {used} = db.prepare("SELECT COUNT(*) AS used FROM api_costs WHERE day=? AND provider='codex_cli'").get(day);
+    result.calls = {used, day};
+    if (Number.isInteger(dailyCalls) && dailyCalls >= 0 && dailyCalls <= 50) result.calls.limit = dailyCalls;
+  } catch { /* Older databases create the ledger only on first use. */ }
+  try {
+    const recent = db.prepare(`
+      SELECT t.task_id, t.order_id, t.status, t.updated_at,
+             t.last_error='budget_exhausted' AS limited, o.state,
+             (SELECT stage FROM engine_events WHERE task_id=t.task_id ORDER BY sequence DESC LIMIT 1) AS stage
+        FROM tasks t LEFT JOIN orders o ON o.id=t.order_id
+       WHERE t.task_type LIKE 'engine:%'
+       ORDER BY CASE WHEN t.status='running' THEN 0
+                     WHEN t.status='blocked' OR o.state='WAITING_APPROVAL' THEN 1
+                     WHEN t.status='queued' THEN 2 ELSE 3 END, t.updated_at DESC, t.task_id
+       LIMIT 12`).all();
+    result.recent = recent.map(row => ({
+      id: /^[a-f0-9]{32}$/i.test(row.task_id) ? row.task_id.slice(0,8) : null,
+      project: ['release-intake-bot','release-tabular-import','release-template-document','release-uptime-monitor','release-web-notes'].includes(row.order_id) ? row.order_id : null,
+      status: row.state==='WAITING_APPROVAL' ? 'approval' : row.status==='blocked' && row.limited ? 'limit' :
+        ['running','queued','blocked','done','dead','cancelled'].includes(row.status) ? row.status : 'unknown',
+      stage: ['claimed','route','generate','verify','repair','package','ready','blocked','error'].includes(row.stage) ? row.stage : null,
+      at: Number.isSafeInteger(row.updated_at) ? row.updated_at : null,
+    }));
+  } catch { /* Partial schemas may expose only aggregate counts. */ }
+  return result;
+}
+
+function readDatabase(path, dailyCalls, validation=false) {
   if (!path || !isAbsolute(path)) return null;
   let db;
   try {
     db = new DatabaseSync(path, { readOnly: true });
+    if (validation) return activity(db, dailyCalls);
     const controls = db.prepare("SELECT key,value FROM controls WHERE key IN ('paused','worker_heartbeat')").all();
     const stats = Object.fromEntries(controls.map(row => [row.key,row.value]));
     return {
       running: Date.now() / 1000 - Number(stats.worker_heartbeat ?? 0) < 60,
-      paused: Boolean(stats.paused),
+      paused: Number(stats.paused)===1,
       active: db.prepare("SELECT COUNT(*) AS count FROM tasks WHERE status IN ('queued','running')").get().count,
+      ...activity(db, dailyCalls),
     };
   } catch {
     return null;
@@ -90,11 +126,13 @@ export function createHub(runtime) {
   }
   return {
     async snapshot(state) {
-      const {projects,ideas,sources,trainingDatabase,trainingBot} = await catalog();
+      const {projects,ideas,sources,trainingDatabase,trainingBot,trainingDailyCalls,trainingValidationDatabase} = await catalog();
       return {
         projects, ideas, sources, trainingBot,
         resources: await meters(),
-        worker: readDatabase(trainingDatabase),
+        worker: readDatabase(trainingDatabase,trainingDailyCalls),
+        validation: trainingValidationDatabase && trainingValidationDatabase!==trainingDatabase
+          ? readDatabase(trainingValidationDatabase,trainingDailyCalls,true) : null,
         services: {moex:state.jobs?.moex?.updatedAt,radar:state.jobs?.grants?.updatedAt},
       };
     },

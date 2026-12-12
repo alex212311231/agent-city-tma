@@ -40,11 +40,13 @@ try {
       await route.fulfill({headers:{'access-control-allow-origin':new URL(base).origin},json:fixture});
     });
     const commands=[];
+    let expired=false;
     await page.route(api+'/api/hub',async route=>{
       const request=route.request();
       const headers={'access-control-allow-origin':new URL(base).origin,'access-control-allow-headers':'authorization,content-type','access-control-allow-methods':'GET,POST,OPTIONS'};
       if(request.method()==='OPTIONS') return route.fulfill({status:204,headers});
       assert.equal(request.headers().authorization,'tma test-signature');
+      if(expired) return route.fulfill({headers,status:401,json:{}});
       if(request.method()==='POST') {
         commands.push(request.postDataJSON().action);
         return route.fulfill({headers,json:{ok:true}});
@@ -52,7 +54,9 @@ try {
       await route.fulfill({headers,json:{
         projects:[{id:'one',name:'Проект проверки',status:'active',remaining:'Запустить тесты'}],
         ideas:[{title:'Проверяемая идея',project:'one'}],
-        resources:{cpu:12,ramUsedMiB:4096,ramTotalMiB:8192},worker:{running:true,paused:false,active:1},
+        resources:{cpu:12,ramUsedMiB:4096,ramTotalMiB:8192},
+        worker:{running:true,paused:false,active:1,calls:{used:1,limit:4},recent:[{id:'98ab0123',status:'running',stage:'verify',at:1780000000}]},
+        validation:{calls:{used:5,limit:4},recent:[{project:'release-template-document',status:'approval',stage:'ready'},{project:'release-web-notes',status:'limit'}]},
       }});
     });
     await page.goto(base);
@@ -72,6 +76,8 @@ try {
     await page.locator('#home-tab').click();
     await page.getByRole('button',{name:/Система/}).click();
     assert.match(await page.locator('#system-info').innerText(),/12%/);
+    if(mobile && process.env.DASHBOARD_SHOTS) await page.screenshot({path:process.env.DASHBOARD_SHOTS+'/hub-system.png',fullPage:true});
+    for (const text of ['Осталось 3 из 4','Осталось 0 из 4','05:00 ЕКБ']) assert.ok((await page.locator('#system-info').innerText()).includes(text));
     await page.getByRole('button',{name:'Запустить Worker'}).click();
     await page.waitForFunction(()=>document.querySelector('#hub-action-result').textContent==='Команда принята.');
     assert.deepEqual(commands,['start_worker']);
@@ -98,6 +104,8 @@ try {
     await page.locator('#data-tab').click();
     await page.locator('#tasks-tab').click();
     assert.ok(await page.locator('#tasks-view').isVisible());
+    if(mobile && process.env.DASHBOARD_SHOTS) await page.screenshot({path:process.env.DASHBOARD_SHOTS+'/hub-history.png',fullPage:true});
+    for(const text of ['98ab0123','Проверка','Документы по шаблону','Ждёт решения','Лимит']) assert.ok((await page.locator('#worker-history').innerText()).includes(text));
     assert.ok(await page.locator('#team-view').isHidden());
     assert.equal(await page.locator('[data-training]').count(),6);
     assert.equal(await page.getByRole('link',{name:'Новая задача'}).getAttribute('href'),'https://t.me/FixtureWorkerBot?start=new');
@@ -136,6 +144,12 @@ try {
     assert.equal(new Set(loaded).size,4);
     assert.ok(hits>=2);assert.ok(refreshes.includes('radar'));
     if(process.env.DASHBOARD_SHOTS) await page.screenshot({path:process.env.DASHBOARD_SHOTS+'/'+(mobile?'mobile':'desktop')+'.png'});
+    expired=true;
+    const previousErrors=errors.length;
+    await page.locator('#tasks-tab').click();
+    await page.locator('#worker-history').waitFor({state:'hidden',timeout:3000});
+    assert.equal(await page.locator('#worker-history').textContent(),'');
+    assert.deepEqual(errors.splice(previousErrors),['Failed to load resource: the server responded with a status of 401 (Unauthorized)']);
     await ctx.close();
     console.log((mobile?'Mobile touch':'Desktop buttons')+' — tabs, pin, refresh, skip, logs, telemetry, width passed');
   }
@@ -177,6 +191,7 @@ try {
     assert.match(await page.locator('#card').innerText(),/SBER/);
     await page.locator('#tasks-tab').click();
     assert.ok(await page.locator('#training-state').isVisible());
+    assert.ok(await page.locator('#worker-history').isHidden());
     assert.ok(await page.locator('#training-menu').isHidden());
     await page.close();
   }

@@ -75,6 +75,7 @@ h2{font-size:20px;letter-spacing:-.045em}
 #clip {width:min(100%,340px);max-height:60dvh;border-radius:14px;background:#163328}
 
 .training-panel{padding:18px}
+#worker-history{margin-top:10px}
 .training-panel p{margin:8px 0 0;color:var(--mute);font-size:14px;line-height:1.45}
 .training-menu{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:9px;margin-top:12px}
 .training-menu a{display:flex;align-items:center;justify-content:center;text-align:center;padding:8px 10px}
