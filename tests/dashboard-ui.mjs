@@ -165,6 +165,10 @@ try {
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     await page.locator('#pc-tab').press('Home');
     assert.ok(await page.locator('#home-view').isVisible());
+    for(const [view,target] of [['computer','pc'],['projects','projects'],['system','system'],['team','team'],['tasks','tasks']]){
+      await page.goto(base+'?view='+view);
+      await page.locator('#'+target+'-view').waitFor({timeout:3000});
+    }
     assert.equal(new Set(loaded).size,4);
     assert.ok(hits>=2);assert.ok(refreshes.includes('radar'));
     if(process.env.DASHBOARD_SHOTS) await page.screenshot({path:process.env.DASHBOARD_SHOTS+'/'+(mobile?'mobile':'desktop')+'.png'});
