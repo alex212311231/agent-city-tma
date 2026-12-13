@@ -1,5 +1,5 @@
 import { createServer, request } from 'node:http';
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
 const ticketLifetime = 30_000;
 const sessionLifetime = 15 * 60_000;
@@ -46,6 +46,10 @@ export function createDesktopGateway({appOrigin, privateOrigin, upstream, telegr
     throw new Error('Invalid private desktop configuration');
   }
   let session;
+  const privateRequest = req => req.socket.remoteAddress === '127.0.0.1' &&
+    req.headers.host === new URL(privateOrigin).host &&
+    req.headers['tailscale-user-login'] === tailnetLogin && req.headers['x-forwarded-proto'] === 'https';
+  const cookieId = req => /(?:^|;\s*)__Host-hubdesktop=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie ?? '')?.[1];
   const close = item => {
     if (!item) return;
     clearTimeout(item.timer);
@@ -55,9 +59,7 @@ export function createDesktopGateway({appOrigin, privateOrigin, upstream, telegr
   const server = createServer((req,res) => {
     res.setHeader('referrer-policy','no-referrer');
     res.setHeader('x-content-type-options','nosniff');
-    if (req.socket.remoteAddress !== '127.0.0.1' || req.headers.host !== new URL(privateOrigin).host ||
-        req.headers['tailscale-user-login'] !== tailnetLogin ||
-        req.headers['x-forwarded-proto'] !== 'https') return write(res,403,{error:'private_tailnet_required'});
+    if (!privateRequest(req)) return write(res,403,{error:'private_tailnet_required'});
     const origin = req.headers.origin;
     if (origin && origin !== appOrigin && origin !== privateOrigin) return write(res,403,{error:'origin'});
     let url;
@@ -88,7 +90,11 @@ export function createDesktopGateway({appOrigin, privateOrigin, upstream, telegr
       if (path === '/session') {
         if (!session || req.headers.authorization !== 'Bearer '+session.control) return write(res,401,{error:'expired'});
         if (req.method === 'POST') { close(session); return write(res,200,{state:'disconnected'}); }
-        if (req.method === 'GET') return write(res,200,{state:session.active?'streaming':'authorized',expires:session.expires});
+        if (req.method === 'GET') {
+          const http = session.lastRead && now()-session.lastRead < 30000;
+          return write(res,200,{state:session.ws || http?'streaming':'authorized',
+            transport:session.ws?'websocket':http?'http':null,expires:session.expires});
+        }
       }
     }
     if (path === '/launch' && req.method === 'GET') {
@@ -110,7 +116,7 @@ export function createDesktopGateway({appOrigin, privateOrigin, upstream, telegr
     if (!path.startsWith('/guacamole/') || /%|\\|;/.test(path) || !['GET','POST','DELETE','PUT'].includes(req.method)) {
       return write(res,404,{error:'not_found'});
     }
-    const id = /(?:^|;\s*)__Host-hubdesktop=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie ?? '')?.[1];
+    const id = cookieId(req);
     if (!session || id !== session.id || origin === appOrigin || session.transports.size >= 24 ||
         req.headers['sec-fetch-site'] === 'cross-site') {
       return write(res,401,{error:'desktop_session_required'});
@@ -120,7 +126,7 @@ export function createDesktopGateway({appOrigin, privateOrigin, upstream, telegr
     for (const header of ['content-type','content-length','accept','guacamole-tunnel-token','guacamole-token']) {
       if (req.headers[header]) gatewayHeaders[header] = req.headers[header];
     }
-    // Apache Guacamole's built-in HTTP tunnel is used. No mouse or video protocol is implemented here.
+    // Keep Guacamole's HTTP fallback for WebViews without WebSocket support.
     const proxy = request({hostname:upstream.hostname,port:upstream.port,path:path+url.search,
       method:req.method,headers:gatewayHeaders}, incoming => {
       const headers = {...incoming.headers,'cache-control':'no-store','referrer-policy':'no-referrer'};
@@ -136,7 +142,7 @@ export function createDesktopGateway({appOrigin, privateOrigin, upstream, telegr
         return write(res,502,{error:'unexpected_upstream_redirect'});
       }
       if (path === '/guacamole/tunnel' && url.search.startsWith('?read:') && incoming.statusCode === 200) {
-        item.active = true;
+        item.lastRead = now();
       }
       res.writeHead(incoming.statusCode,headers);
       incoming.pipe(res);
@@ -151,7 +157,59 @@ export function createDesktopGateway({appOrigin, privateOrigin, upstream, telegr
     req.on('data', chunk => { received += chunk.length; if (received>65536) { proxy.destroy(); res.destroy(); } });
     req.pipe(proxy);
   });
-  server.on('upgrade', (_req,socket) => socket.destroy());
+  // Only proxy the standard Guacamole WebSocket. The browser never supplies a target.
+  server.on('upgrade', (req,socket,head) => {
+    if (session && session.expires <= now()) close(session);
+    const item = session;
+    const key = req.headers['sec-websocket-key'];
+    if (!item || !privateRequest(req) || req.method !== 'GET' || item.ticket ||
+        item.ws || item.opening || item.transports.size >= 24 || cookieId(req)!==item.id ||
+        req.headers.origin!==privateOrigin || req.headers['sec-fetch-site']==='cross-site' ||
+        req.headers.upgrade?.toLowerCase()!=='websocket' || req.headers['sec-websocket-version']!=='13' ||
+        req.headers['sec-websocket-protocol']!=='guacamole' || !/^[A-Za-z0-9+/]{22}==$/.test(key ?? '') ||
+        !/^\/guacamole\/websocket-tunnel(?:\?[^#\s]*)?$/.test(req.url) || req.url.length>8192) {
+      return socket.destroy();
+    }
+    socket.setNoDelay(true);
+    socket.pause();
+    const attempt = request({hostname:upstream.hostname,port:upstream.port,path:req.url,agent:false,
+      headers:{host:upstream.host,origin:upstream.origin,connection:'Upgrade',upgrade:'websocket',
+        'sec-websocket-version':'13','sec-websocket-key':key,'sec-websocket-protocol':'guacamole'}});
+    let peer, closed=false;
+    const stop=()=>{
+      if(closed)return;
+      closed=true;
+      clearTimeout(deadline);
+      item.opening=false;
+      if(item.ws===peer)item.ws=null;
+      item.transports.delete(socket);
+      peer?.destroy();attempt.destroy();socket.destroy();
+    };
+    const deadline=setTimeout(stop,6000).unref();
+    item.opening=true;
+    item.transports.add(socket);
+    socket.on('error',stop).once('close',stop).once('end',stop);
+    attempt.once('error',stop).once('response',response=>{response.destroy();stop();});
+    attempt.once('upgrade',(response,remote,first)=>{
+      if(closed){remote.destroy();return;}
+      peer=remote;
+      const expected=createHash('sha1').update(key+'258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
+      if(session!==item || now()>=item.expires || response.statusCode!==101 ||
+          response.headers['sec-websocket-accept']!==expected ||
+          response.headers['sec-websocket-protocol']!=='guacamole' ||
+          response.headers.upgrade?.toLowerCase()!=='websocket' || response.headers['sec-websocket-extensions']) return stop();
+      clearTimeout(deadline);
+      item.opening=false;item.ws=peer;item.lastRead=0;
+      peer.setNoDelay(true);
+      peer.on('error',stop).once('close',stop).once('end',stop);
+      socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Protocol: guacamole\r\nSec-WebSocket-Accept: '+expected+'\r\n\r\n');
+      if(first.length)socket.write(first);
+      if(head.length)peer.write(head);
+      socket.pipe(peer).pipe(socket);
+    });
+    attempt.end();
+  });
+  server.revokeDesktop = () => close(session);
   server.on('close', () => close(session));
   return server;
 }

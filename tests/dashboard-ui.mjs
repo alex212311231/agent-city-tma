@@ -64,9 +64,24 @@ try {
       throw new Error(errors.join('\n') || error.message);
     });
     assert.ok(await page.locator('#home-view').isVisible());
+    const device = mobile?'phone':'wide';
+    const shot = async name => {
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      if(process.env.DASHBOARD_SHOTS) await page.screenshot({path:process.env.DASHBOARD_SHOTS+'/'+device+'-'+name+'.png'});
+    };
+    await shot('home');
+    await page.locator('[data-go="mail"]').click();
+    assert.equal(await page.locator('#card h2').innerText(),'Почта');
+    await page.locator('#deck-nav').getByRole('button',{name:'Радар'}).click();
+    assert.equal(await page.locator('#card h2').innerText(),'Радар');
+    await page.locator('#home-tab').click();
     await page.getByRole('button',{name:/Мои проекты/}).click();
+    await page.locator('#project-search').fill('нет совпадений');
+    assert.match(await page.locator('#project-list').innerText(),/пусто/);
+    await page.locator('#project-search').fill('ПРОВЕРКИ');
     await page.getByText('Проект проверки',{exact:true}).click();
     assert.match(await page.locator('#project-list').innerText(),/Запустить тесты/);
+    await shot('projects');
     await page.locator('#project-filter').selectOption('duplicate');
     assert.match(await page.locator('#project-list').innerText(),/пусто/);
     await page.getByRole('button',{name:/Главная/}).first().click();
@@ -98,6 +113,7 @@ try {
     await page.getByRole('button',{name:'Открепить Радар'}).click();
     assert.ok(await page.locator('#saved').isHidden());
     await page.locator('#team-tab').click();
+    await shot('team');
     assert.match(await page.locator('#lead').innerText(),/Проверяет ролик/);
     for (const text of ['output.mp4','FFmpeg','Сборка началась','Токены 0']) assert.match(await page.locator('#agents').innerText(),new RegExp(text));
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
@@ -113,6 +129,7 @@ try {
     await page.locator('#pc-tab').click();
     assert.ok(await page.locator('#pc-view').isVisible());
     assert.ok(await page.locator('#team-view').isHidden());
+    await shot('pc');
     assert.equal(await page.locator('#pc-state').innerText(),'Отключено');
     let revoked = 0;
     await page.route(privatePc+'/**', async route=>{
@@ -132,12 +149,19 @@ try {
     assert.match(await page.locator('#pc-latency').innerText(),/мс до шлюза/);
     await page.locator('#pc-stop').click();
     await page.waitForFunction(()=>document.querySelector('#pc-state').textContent==='Отключено');
+    await page.locator('#pc-panel summary').click();
     await page.locator('#pc-browser').click();
     await page.locator('#pc-note a').waitFor();
     assert.match(await page.locator('#pc-note a').getAttribute('href'),/\/launch#/);
     await page.locator('#pc-stop').click();
     await page.waitForFunction(()=>document.querySelector('#pc-state').textContent==='Отключено');
     assert.equal(revoked,2);
+    await page.locator('#pc-check').click();
+    await page.locator('#pc-queue').waitFor();
+    page.once('dialog',dialog=>dialog.accept());
+    await page.locator('#pc-queue').click();
+    await page.waitForFunction(()=>document.querySelector('#pc-feedback').innerText.includes('состояние очереди'));
+    assert.equal(commands.at(-1),'pause_worker');
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     await page.locator('#pc-tab').press('Home');
     assert.ok(await page.locator('#home-view').isVisible());
@@ -152,6 +176,39 @@ try {
     assert.deepEqual(errors.splice(previousErrors),['Failed to load resource: the server responded with a status of 401 (Unauthorized)']);
     await ctx.close();
     console.log((mobile?'Mobile touch':'Desktop buttons')+' — tabs, pin, refresh, skip, logs, telemetry, width passed');
+  }
+  // Owner-only actions use a separate cloud route, never the live bot.
+  {
+    const page=await browser.newPage({viewport:{width:335,height:700},isMobile:true,hasTouch:true});
+    const ownerApi='https://owner.example.test';
+    const headers={'access-control-allow-origin':new URL(base).origin,'access-control-allow-headers':'authorization,content-type','access-control-allow-methods':'GET,POST,OPTIONS'};
+    const sent=[];
+    await page.addInitScript(()=>{window.Telegram={WebApp:{initData:'test-signature',ready(){},expand(){}}};});
+    await page.route(base+'**',async route=>{
+      const name=new URL(route.request().url()).pathname.split('/').pop() || 'index.html';
+      const body=name==='config.js'?'window.OFFICE_CONFIG='+JSON.stringify({tunnel:api,ownerApi,trainingBot:'FixtureWorkerBot'}):await readFile(new URL(name,root));
+      await route.fulfill({contentType:name.endsWith('.html')?'text/html':name.endsWith('.css')?'text/css':'text/javascript',body});
+    });
+    await page.route(ownerApi+'/**',async route=>{
+      const req=route.request();
+      if(req.method()==='OPTIONS')return route.fulfill({status:204,headers});
+      assert.equal(req.headers().authorization,'tma test-signature');
+      if(req.method()==='POST')sent.push(req.postDataJSON());
+      await route.fulfill({headers,json:{mode:'solo',items:[],snapshot:{...fixture,syncedAt:new Date().toISOString(),hub:{projects:[],ideas:[]}}}});
+    });
+    await page.goto(base);
+    await page.locator('[data-go="tasks"]').click();
+    await page.locator('#owner-task').waitFor();
+    assert.ok(await page.locator('.fallback-task').isHidden());
+    assert.equal(await page.locator('#owner-mode').inputValue(),'solo');
+    await page.locator('#owner-controls details summary').first().click();
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    if(process.env.DASHBOARD_SHOTS) await page.screenshot({path:process.env.DASHBOARD_SHOTS+'/owner.png'});
+    await page.locator('#owner-task').fill('Сверь отчёт');
+    await page.locator('#owner-add').click();
+    await page.waitForFunction(()=>document.querySelector('#owner-task').value==='');
+    assert.deepEqual(sent.map(x=>[x.kind,x.text]),[['task','Сверь отчёт']]);
+    await page.close();
   }
   const publicURL = 'https://data.example.test/public.json';
   const publicData = { cards: [cards[0], cards[2]] };

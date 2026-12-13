@@ -37,6 +37,12 @@ const el = (tag, cls, text) => {
   return node;
 };
 const icons = {
+  star:'<path d="M10 3c1 6 2 7 8 8-6 1-7 2-8 9-1-7-2-8-8-9 6-1 7-2 8-8ZM19 2v5m-2.5-2.5h5M19 16v5m-2.5-2.5h5"/>',
+  right:'<path d="M4 12h16m-6-6 6 6-6 6"/>',
+  home:'<path d="m3 10 9-7 9 7v9q0 2-2 2h-4v-7H9v7H5q-2 0-2-2Z"/>',
+  tasks:'<rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 9h8m-8 5 2 2 5-5"/>',
+  mail:'<rect x="2" y="4" width="20" height="16" rx="3"/><path d="m3 6 9 7 9-7"/>',
+  radar:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="1"/><path d="m12 12 7-7m-2 7a5 5 0 1 1-5-5"/>',
   left:'<path d="m14 5-7 7 7 7"/>', pin:'<path d="m15 3 6 6-4 1-4 5-1 4-7-7 4-1 5-4zM9 15l-6 6"/>',
   sync:'<path d="M20 7v5h-5M4 17v-5h5"/><path d="M6 7a7 7 0 0 1 12-1l2 4M4 14l2 4a7 7 0 0 0 12-1"/>',
   close:'<path d="m6 6 12 12M18 6 6 18"/>', send:'<path d="m3 10 18-7-6 18-4-7-8-4zm8 4L21 3"/>',
@@ -67,11 +73,19 @@ const arts = [
 document.querySelectorAll('[data-icon]').forEach(node => node.append(icon(node.dataset.icon)));
 $('sync').append(icon('sync'));
 $('today').textContent = dateFmt.format(new Date());
+$('hub-date').textContent = new Intl.DateTimeFormat('ru-RU',{weekday:'short',day:'numeric',month:'long'}).format(new Date());
+// A static vector ribbon. No animation loop, filters or network assets.
+for (let i=0;i<54;i++) {
+  const t=i/53;
+  const line=document.createElementNS('http://www.w3.org/2000/svg','path');
+  line.setAttribute('d',`M60 ${312-64*t} C ${250-90*t} ${300-40*t} ${188+124*t} ${-104+408*t} 322 ${67+171*t} S 385 ${274-263*t} 466 ${70-104*t}`);
+  $('flow').querySelector('g').append(line);
+}
 const statuses = new Set(['IDLE','WORKING','DONE','ERROR']);
 const sourceStatuses = {partial:'Частичная сводка',loading:'Загрузка',cached:'Архивная сводка',ok:'Обновлено',ready:'Готово',live:'В эфире',active:'Активен',idle:'Ожидание',error:'Ошибка источника',stale:'Последняя сводка',offline:'Недоступен',unavailable:'Недоступен',empty:'Нет записей',not_configured:'Источник не подключён',unconfigured:'Источник не подключён',disconnected:'Источник не подключён'};
 function statusChip(value) {
   const raw = String(value || '').toUpperCase();
-  const chip = el('span','status',statuses.has(raw) ? raw : 'Нет статуса');
+  const chip = el('span','status',statuses.has(raw) ? ({IDLE:'Свободен',WORKING:'В работе',ERROR:'Ошибка',DONE:'Готово'})[raw] : 'Нет статуса');
   chip.dataset.status = raw;
   return chip;
 }
@@ -110,7 +124,7 @@ function renderCard() {
   box.setAttribute('aria-label',(data.title || names[style])+', карточка '+(selected+1)+' из '+cards.length);
   $('pin-text').textContent = pins.has(data.id) ? 'Обновить' : 'Закрепить';
   const nav = cards.map((c,i) => {
-    const b = el('button'); b.type = 'button'; b.setAttribute('aria-label',c.title || names[i]); b.setAttribute('aria-current',String(i===selected)); b.append(el('i'));
+    const b = el('button'); b.type = 'button'; b.setAttribute('aria-label',c.title || names[i]); b.setAttribute('aria-current',String(i===selected)); b.append(document.createTextNode(c.title || names[i]));
     b.addEventListener('click',() => select(i)); return b;
   });
   $('deck-nav').replaceChildren(...nav); renderPins();
@@ -232,7 +246,8 @@ async function showPublic(force) {
   connection('public');
   return true;
 }
-let cloudState, submission, commandBusy=false;
+let cloudState, submission, commandBusy=false, modeEdited=false;
+$('owner-mode').onchange=()=>{modeEdited=true;};
 const ownerApi = window.OFFICE_CONFIG?.ownerApi;
 async function ownerRequest(path,body) {
   const r=await fetch(new URL(path,ownerApi),{method:body?'POST':'GET',headers:{authorization:'tma '+initData,'content-type':'application/json'},body:body?JSON.stringify(body):undefined,credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(7000)});
@@ -242,35 +257,69 @@ async function ownerRequest(path,body) {
 const commandLabels={queued:'В очереди',claimed:'Передаётся',delivered:'Доставлено',review:'Требует проверки',cancelled:'Отменено'};
 const serviceLabels={start_worker:'Запуск Worker',pause_worker:'Пауза очереди',resume_worker:'Возобновление очереди',refresh_moex:'Обновление MOEX',refresh_radar:'Запуск Радара'};
 const modeNames={auto:'Автопилот',solo:'Соло',confirm:'С подтверждением'};
+function resetOwner(){
+  cloudState=null;
+  $('owner-controls').hidden=true;
+  $('owner-queue').replaceChildren();
+  $('owner-report-text').textContent='';
+  $('owner-result').textContent='';
+  $('owner-stamp').textContent='';
+}
+function forgetHub(){
+  hubSnapshot=cloudHubAt=undefined;
+  pcSummary();
+  renderHistory();
+  renderHub();
+  $('training-state').hidden=false;
+  $('training-menu').hidden=true;
+  for(const a of $('training-menu').querySelectorAll('[data-training]')){
+    a.removeAttribute('href');
+    a.onclick=null;
+  }
+  trainingLinks(window.OFFICE_CONFIG?.trainingBot);
+}
 async function readOwner() {
-  const state=await ownerRequest('/owner');
+  const state=await ownerRequest('/owner').catch(error=>{
+    if(['401','403'].includes(error.message)){resetOwner();forgetHub();}
+    throw error;
+  });
   cloudState=state;
   $('owner-controls').hidden=false;
   const snapshot=state.snapshot;
   if (snapshot?.hub) acceptHub(snapshot.hub, snapshot.syncedAt);
   const online=Boolean(snapshot?.syncedAt && Math.abs(Date.now()-Date.parse(snapshot.syncedAt))<=300000);
+  const currentMode=state.mode || snapshot?.mode;
+  if (!modeEdited && document.activeElement!==$('owner-mode') && Object.hasOwn(modeNames,currentMode)) $('owner-mode').value=currentMode;
   $('owner-stamp').textContent='Режим команды — '+(modeNames[state.mode || snapshot?.mode]||'неизвестен')+'. '+
     (online?'Синхронизация с ПК · '+formatTime(snapshot.syncedAt,stampFmt):'Пока ПК не отвечает, задания остаются в очереди.');
   $('owner-stop').hidden=!snapshot?.activeId || !online;
-  const nodes=state.items.slice().reverse().map(item=>{
+  const nodes=(state.items || []).slice().reverse().map(item=>{
     const row=el('div','row');
     row.append(el('span','',item.kind==='mode'?modeNames[item.text]:item.kind==='stop'?'Остановка задачи':item.kind==='service'?serviceLabels[item.text]:item.text),el('b','',commandLabels[item.state]));
     if(item.state==='queued'){const b=el('button','secondary','Отменить');b.onclick=()=>sendOwner('/owner/cancel',{id:item.id});row.append(b);}
     return row;
   });
+  $('owner-history').querySelector('summary').textContent='История команд · '+nodes.length;
   $('owner-queue').replaceChildren(...nodes);
   return snapshot;
 }
 async function sendOwner(path,body) {
   if(commandBusy)return;
   commandBusy=true;
+  const buttons=[...$('owner-controls').querySelectorAll('button:not(:disabled)')];
+  for(const button of buttons)button.disabled=true;
+  $('owner-result').textContent='Отправляю…';
   try {
     await ownerRequest(path,body);
     $('owner-result').textContent=path.endsWith('cancel')?'Отменено.':path.endsWith('mode')?'Режим сохранён в облаке.':'Команда сохранена.';
-    if(body.kind==='task'){submission=null;$('owner-task').value='';}
-    await readOwner();
+    if(body.kind==='task'){
+      submission=null;
+      if($('owner-task').value.trim()===body.text) $('owner-task').value='';
+    }
+    if(path.endsWith('mode'))modeEdited=false;
+    await readOwner().catch(()=>{$('owner-result').textContent+=' Список обновится позже.';});
   } catch {$('owner-result').textContent='Проверь очередь и повтори при необходимости.';}
-  finally {commandBusy=false;}
+  finally {commandBusy=false;for(const button of buttons)button.disabled=false;}
 }
 $('owner-add').onclick=()=>{
   const text=$('owner-task').value.trim();if(!text){$('owner-task').focus();return;}
@@ -298,14 +347,16 @@ async function refresh(source) {
         const snapshot=await readOwner();
         if(snapshot){
           latest=snapshot;
-          cards=defaultCards.map(c=>snapshot.cards.find(item=>item.id===c.id)||c);
+          cards=defaultCards.map(c=>snapshot.cards?.find(item=>item.id===c.id)||c);
           connection('online');
-          $('connection').lastElementChild.textContent='Личный пульт';
+          const fresh=Boolean(snapshot.syncedAt && Math.abs(Date.now()-Date.parse(snapshot.syncedAt))<=300000);
+          $('connection').lastElementChild.textContent=fresh?'На связи':'Облако';
+          if(!fresh)$('connection').dataset.state='cloud';
           $('access').hidden=false;
-          $('access').textContent='Последняя синхронизация с ПК — '+formatTime(snapshot.syncedAt,stampFmt)+'.';
+          $('access').textContent=snapshot.syncedAt?'Синхронизация с ПК · '+formatTime(snapshot.syncedAt,stampFmt):'Ожидаем первую синхронизацию с ПК.';
           return;
         }
-      } catch {cloudState=null;$("owner-controls").hidden=true;$("owner-queue").replaceChildren();latest=undefined;cards=defaultCards;}
+      } catch {resetOwner();latest=undefined;cards=defaultCards;}
     }
     if (!endpoint || (!local && !initData)) {
       if (!await showPublic(Boolean(source))) connection('private');
@@ -316,6 +367,7 @@ async function refresh(source) {
     const response = await fetch(url,{headers:initData ? {authorization:'tma '+initData} : {},signal:ctl.signal,cache:'no-store',credentials:'omit'});
     if ([401,403].includes(response.status)) {
       latest = undefined;cards=defaultCards;
+      if(!cloudState)forgetHub();
       if (!await showPublic(Boolean(source))) connection('private');
     }
     else {
@@ -404,8 +456,8 @@ trainingLinks(window.OFFICE_CONFIG?.trainingBot);
 function openSection(name) {
   if (details.includes(name)) return showTab(0,name);
   if (name==='computer') name='pc';
-  if (name==='moex') {
-    const index = cards.findIndex(card=>card.id==='moex');
+  if (['moex','mail','radar'].includes(name)) {
+    const index = cards.findIndex(card=>card.id===name);
     if(index>=0) select(index);
     name='data';
   }
@@ -418,15 +470,20 @@ const fields = [['goal','Задумка'],['built','Реализовано'],['v
 function renderProjects() {
   const list = $('project-list');
   if (!hubSnapshot) return;
-  const projects = hubSnapshot.projects.filter(project => !$('project-filter').value || project.status === $('project-filter').value);
+  const query=$('project-search').value.trim().toLocaleLowerCase('ru');
+  const projects = hubSnapshot.projects.filter(project =>
+    (!$('project-filter').value || project.status === $('project-filter').value) &&
+    (!query || [project.name,project.goal,project.id].join(' ').toLocaleLowerCase('ru').includes(query)));
   list.replaceChildren(...projects.map(project => {
     const row = el('details','sheet hub-project');
-    row.append(el('summary','',project.name));
-    const metadata = [projectStates[project.status],project.priority && project.priority.toUpperCase()].filter(Boolean);
-    const heading = el('p','hub-meta',metadata.join(' · '));
+    const summary=el('summary','');
+    summary.append(el('span','',project.name),el('small','',projectStates[project.status] || ''));
+    row.append(summary);
+    const priority = project.priority?.toUpperCase();
     const values = el('dl');
     for (const [key,label] of fields) if (project[key]) values.append(el('dt','',label),el('dd','',project[key]));
-    row.append(heading,values);
+    if(priority) row.append(el('p','hub-meta','Приоритет · '+priority));
+    row.append(values);
     try {
       const url = new URL(project.url);
       if (url.protocol==='https:' && ['github.com','t.me','alex212311231.github.io'].includes(url.hostname)) {
@@ -452,6 +509,7 @@ function renderProjects() {
   if (!projects.length) list.append(el('p','hub-empty','В этой категории пока пусто.'));
 }
 $('project-filter').onchange=renderProjects;
+$('project-search').oninput=renderProjects;
 const projectTitles={
   'release-intake-bot':'Приём заявок','release-tabular-import':'Таблицы Excel и CSV',
   'release-template-document':'Документы по шаблону','release-uptime-monitor':'Мониторинг сайта',
@@ -500,6 +558,8 @@ function renderHistory() {
 }
 function renderHub(message) {
   if (!hubSnapshot) {
+    $('nav-projects').textContent='Все разработки';
+    $('nav-ideas').textContent='Планы и заметки';
     const text=message || (initData && endpoint ? 'Загрузка…' : 'Открой AI Hub из личного чата с ботом.');
     for(const id of ['project-list','idea-list','system-info']) $(id).replaceChildren(el('p','hub-empty',text));
     $('hub-actions').hidden=true;
@@ -516,6 +576,7 @@ function renderHub(message) {
       button.type='button';
       button.onclick=()=>{
         $('project-filter').value='';
+        $('project-search').value='';
         openSection('projects');
         const index = hubSnapshot.projects.findIndex(project=>project.id===idea.project);
         const target = $('project-list').children[index];
@@ -540,9 +601,17 @@ function renderHub(message) {
       ['Обновление MOEX',formatTime(s?.moex,stampFmt) || '—'],
       ['Обновление Радара',formatTime(s?.radar,stampFmt) || '—'],
     ];
+    let n=0;
     for(const [label,value] of values) {
       const meter=el('div','sheet hub-meter');
-      meter.append(el('dt','',label),el('dd','',value));meters.append(meter);
+      meter.append(el('dt','',label),el('dd','',value));
+      const load=[r?.cpu,r?.ramTotalMiB ? r.ramUsedMiB/r.ramTotalMiB*100 : null,r?.graphics?.load][n++];
+      if(Number.isFinite(load)){
+        const line=el('progress');line.max=100;line.value=load;line.setAttribute('aria-label',label);
+        meter.lastElementChild.append(line);
+      }
+      if(label==='Свободно на диске' && r?.diskFreeGiB!=null && r.diskFreeGiB<5) meter.classList.add('low-space');
+      meters.append(meter);
     }
     const snapshotLabel = formatTime(r?.at,stampFmt);
     const stale = cloudHubAt && !(Math.abs(Date.now()-Date.parse(cloudHubAt))<=300000);
@@ -563,7 +632,10 @@ function acceptHub(snapshot, syncedAt) {
   if(!Array.isArray(snapshot.projects) || !Array.isArray(snapshot.ideas)) return false;
   const first = !hubSnapshot;
   hubSnapshot=snapshot;
+  $('nav-projects').textContent='Всего · '+snapshot.projects.length;
+  $('nav-ideas').textContent='В планах · '+snapshot.ideas.length;
   cloudHubAt=syncedAt;
+  pcSummary();
   trainingLinks(snapshot.trainingBot);
   if (!$('tasks-view').hidden) renderHistory();
   if (first || currentDetail==='system') renderHub();
@@ -578,8 +650,7 @@ function readHub() {
     if (!acceptHub(await hubRequest())) throw Error('catalog');
   })().catch(error=>{
     if(['401','403'].includes(error.message)) {
-      hubSnapshot=cloudHubAt=undefined;
-      renderHistory();
+      forgetHub();
     }
     if (!hubSnapshot) renderHub(error.message==='401'?'Открой AI Hub заново из личного чата с ботом.':'Личный сервер не ответил. Нажми «Главная» и попробуй снова.');
   }).finally(()=>{ hubPending=undefined; });
@@ -607,12 +678,57 @@ document.querySelectorAll('[data-service]').forEach(button=>button.onclick=async
     result.textContent=error.message==='429'?'Подожди несколько секунд перед повтором.':['401','403'].includes(error.message)?'Открой AI Hub заново из Telegram.':'Сервис не принял команду.';
   } finally { activeService=undefined;button.disabled=false; }
 });
-const requestedView = new URLSearchParams(location.search).get('view');
+function pcSummary(){
+  const m=$('pc-meters'), w=hubSnapshot?.worker, r=hubSnapshot?.resources;
+  $('pc-actions').hidden=!w;
+  $('pc-queue').textContent=w?.paused?'Продолжить очередь':'Пауза очереди';
+  if(!r){m.textContent=initData?'Жду данные ПК…':'Открой пульт из личного чата с ботом.';return;}
+  const at=cloudHubAt?'Снимок · '+new Date(cloudHubAt).toLocaleTimeString('ru-RU'):'Прямой ответ ПК';
+  m.textContent=at+' · CPU '+(r.cpu??'—')+'% · ОЗУ '+(r.ramUsedMiB/1024).toFixed(1)+' ГБ'+
+    (w?' · '+(w.paused?'Очередь на паузе':w.running?'Worker работает':'Worker не отвечает'):'');
+}
+$('pc-check').onclick=async()=>{
+  if(!initData)return pcSummary();
+  $('pc-check').disabled=true;
+  try { acceptHub(await hubRequest()); }
+  catch { await readHub(); }
+  finally { $('pc-check').disabled=false;pcSummary(); }
+};
+$('pc-queue').onclick=async()=>{
+  if(activeService || !initData || !hubSnapshot?.worker)return;
+  const paused=hubSnapshot.worker.paused;
+  if(!confirm(paused?'Продолжить запуск учебных задач?':'Приостановить запуск новых учебных задач?'))return;
+  activeService=paused?'resume_worker':'pause_worker';
+  const notice=$('pc-feedback');
+  $('pc-queue').disabled=true;
+  try{
+    notice.textContent='Связываюсь с ПК…';
+    // Probe with a read before deciding on transport. Never resend a timed-out write.
+    let live;
+    try{live=await hubRequest()}catch(e){if(!cloudHubAt||['401','403'].includes(e.message))throw e}
+    if(live){
+      acceptHub(live);
+      if(!live.worker || live.worker.paused!==paused){notice.textContent='Состояние уже изменилось.';return;}
+      await hubRequest(activeService);
+      acceptHub(await hubRequest());
+      notice.textContent=hubSnapshot?.worker?.paused===!paused?'ПК подтвердил изменение.':'Проверь состояние очереди.';
+    }else{
+      await ownerRequest('/owner/add',{id:crypto.randomUUID(),kind:'service',text:activeService});
+      notice.textContent='Через облако · доставка обычно до двух минут. Не повторяй команду.';
+    }
+  }catch{notice.textContent='Нет подтверждения. Обнови состояние перед повтором.';}
+  finally{activeService=undefined;$('pc-queue').disabled=false;}
+};
+const requestedView = new URLSearchParams(location.search).get('view') || (/^#computer(?:&|$)/.test(location.hash) ? 'computer' : '');
 if (requestedView) openSection(requestedView);
 function enableTelegram() {
   const tg = window.Telegram?.WebApp;
   if (!tg) return;
   tg.ready();tg.expand();
+  if (tg.isVersionAtLeast?.('6.9')) {
+    tg.setHeaderColor?.('#0c0e14');
+    tg.setBackgroundColor?.('#0c0e14');
+  }
   if (tg.isVersionAtLeast?.('7.7')) tg.disableVerticalSwipes?.();
   if (tg.initData && !initData) { initData=tg.initData;void refresh();void readHub(); }
 }
@@ -637,6 +753,10 @@ document.addEventListener('visibilitychange',() => {if(!document.hidden) void re
   const render = (state, note) => {
     get('state').textContent = state;
     if (note) get('note').textContent = note;
+    get('connect').hidden=Boolean(grant)||tried;
+    get('retry').hidden=!tried;
+    get('stop').hidden=!grant;
+    get('full').hidden=get('screen').hidden;
     for (const id of controls) get(id).disabled = busy ||
       (id === 'connect' && Boolean(grant)) || (id === 'retry' && !tried) ||
       (id === 'stop' && !grant) || (id === 'full' && get('screen').hidden);
@@ -662,7 +782,7 @@ document.addEventListener('visibilitychange',() => {if(!document.hidden) void re
   };
   async function poll() {
     const active = grant;
-    if (!active || busy || checking) return;
+    if (!active || busy || checking || document.hidden) return;
     if (Date.now() >= active.expires) {
       await release().catch(() => {});
       return render('Сессия истекла','Подключись снова из Mini App.');
@@ -674,7 +794,7 @@ document.addEventListener('visibilitychange',() => {if(!document.hidden) void re
       if (grant !== active) return;
       get('latency').textContent = Math.round(performance.now()-began)+' мс до шлюза';
       render(state.state === 'streaming' ? 'Поток активен' : 'Допуск выдан',
-        state.state === 'streaming' ? 'Подключение через Tailscale.' : get('note').querySelector('a') ? null :
+        state.state === 'streaming' ? (state.transport==='websocket'?'WebSocket · ':'HTTP · ')+'Приватная сеть Tailscale.' : get('note').querySelector('a') ? null :
           'Войди в Guacamole в окне ниже. Если оно не работает, открой сессию в браузере.');
     } catch (error) {
       if (grant !== active) return;
@@ -726,13 +846,23 @@ document.addEventListener('visibilitychange',() => {if(!document.hidden) void re
         get('screen').hidden = false;
         get('note').textContent = 'Войди в Guacamole. При проблемах со встроенным окном открой сессию в браузере.';
       }
-      timer = setInterval(poll, browser ? 8000 : 4000);
+      timer = setInterval(poll, browser ? 8000 : 5000);
     } catch (error) {
       render('Подключение недоступно', ['telegram','401'].includes(error.message) ?
         'Открой Mini App заново из личного чата с ботом и повтори вход.' :
         'Проверь подключение телефона к Tailscale. Приватный шлюз может быть выключен.');
     } finally {busy = false;render(get('state').textContent);}
   }
+  window.addEventListener('pagehide',()=>{
+    const active=grant;
+    if(!active)return;
+    clearInterval(timer);grant=undefined;get('screen').replaceChildren();get('screen').hidden=true;
+    const url=new URL('/session',window.OFFICE_CONFIG.desktop);
+    if(url.protocol==='https:' && url.hostname.endsWith('.ts.net') && url.port==='8443')
+      fetch(url,{method:'POST',headers:{authorization:'Bearer '+active.control},credentials:'omit',keepalive:true,redirect:'error'}).catch(()=>{});
+    render('Отключено','При возврате подключись заново.');
+  });
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)void poll();});
   get('connect').onclick = () => connect(false);
   get('retry').onclick = () => connect(false);
   get('browser').onclick = () => connect(true);
