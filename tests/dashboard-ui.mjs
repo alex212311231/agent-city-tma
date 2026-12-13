@@ -129,6 +129,12 @@ try {
     await page.locator('#pc-tab').click();
     assert.ok(await page.locator('#pc-view').isVisible());
     assert.ok(await page.locator('#team-view').isHidden());
+    const google = page.locator('#pc-google');
+    assert.ok(await google.isVisible());
+    assert.equal(await google.getAttribute('href'),'https://remotedesktop.google.com/access');
+    await page.evaluate(()=>{window.Telegram.WebApp.openLink = url => {window.openedDesktop = url;};});
+    await google.click();
+    assert.equal(await page.evaluate(()=>window.openedDesktop),'https://remotedesktop.google.com/access');
     await shot('pc');
     assert.equal(await page.locator('#pc-state').innerText(),'Отключено');
     let revoked = 0;

@@ -7,9 +7,9 @@
   <meta name="description" content="Пульт AI Hub — сводки источников и живой журнал агентов.">
   <title>Пульт · AI Hub</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='13' fill='%23bab1ff'/%3E%3Cpath d='M10 33l9-18h5l-9 18zm12 0 9-18h6l-9 18z' fill='%23151426'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="./office.css?v=hub6">
+  <link rel="stylesheet" href="./office.css?v=hub7">
   <script src="./config.js?v=hub3" defer></script>
-  <script src="./office.js?v=hub6" defer></script>
+  <script src="./office.js?v=hub7" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -143,7 +143,9 @@
     <section id="pc-view" role="tabpanel" aria-labelledby="pc-tab" hidden>
       <div class="section-head"><div><p class="eyebrow">Личный доступ</p><h1>Мой компьютер</h1></div></div>
       <article id="pc-panel" class="sheet pc-panel">
-        <div class="pc-status"><strong>Экран Windows</strong><span id="pc-state" role="status">Отключено</span></div>
+        <a id="pc-google" href="https://remotedesktop.google.com/access" target="_blank" rel="noopener noreferrer">Открыть ПК через Google ↗</a>
+        <p>Без второго VPN. Выбери свой компьютер и введи PIN только в Chrome Remote Desktop.</p>
+        <div class="pc-status"><strong>Внутри Telegram</strong><span id="pc-state" role="status">Отключено</span></div>
         <div id="pc-screen" hidden></div>
         <div class="pc-controls">
           <button id="pc-connect" type="button" class="primary">Открыть в Telegram</button>
@@ -156,7 +158,6 @@
         <details><summary>Другие способы подключения</summary>
           <p>Если окно Telegram не показывает экран, открой защищённую сессию в браузере. Действующая сессия закроется.</p>
           <button id="pc-browser" type="button" class="secondary">Открыть в браузере</button>
-          <p>Без Tailscale доступен отдельный <a href="https://remotedesktop.google.com/access" target="_blank" rel="noopener noreferrer">Chrome Remote Desktop</a>. PIN вводи только на странице Google.</p>
         </details>
       </article>
       <article id="pc-local" class="sheet pc-panel">

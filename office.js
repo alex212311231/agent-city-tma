@@ -863,6 +863,14 @@ document.addEventListener('visibilitychange',() => {if(!document.hidden) void re
     render('Отключено','При возврате подключись заново.');
   });
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)void poll();});
+  get('google')?.addEventListener('click', event => {
+    const app = window.Telegram?.WebApp;
+    if (!app?.openLink || !app.initData) return;
+    try {
+      app.openLink('https://remotedesktop.google.com/access');
+      event.preventDefault();
+    } catch { /* Older clients use the ordinary external link. */ }
+  });
   get('connect').onclick = () => connect(false);
   get('retry').onclick = () => connect(false);
   get('browser').onclick = () => connect(true);

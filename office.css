@@ -176,6 +176,8 @@ progress::-webkit-progress-value{background:var(--accent)}
 .hub-limits{display:flex;margin-top:15px}
 .hub-actions h2{grid-column:1/-1;margin-top:16px}
 .hub-actions button:first-of-type{grid-column:1/-1}
+#pc-google{display:grid;place-items:center;min-height:48px;padding:10px 12px;border-radius:14px;background:var(--accent);color:#102324;font-weight:700;text-decoration:none;text-align:center}
+#pc-google:active{opacity:.82}
 .pc-panel{min-width:0;overflow-wrap:anywhere}
 .pc-controls{display:flex;flex-wrap:wrap;gap:8px}
 .pc-controls button{flex:1 1 124px;padding:9px}
