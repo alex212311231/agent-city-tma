@@ -1,3 +1,4 @@
+import {currentTeam} from './current-team.mjs';
 import { readdir, readFile, stat, open } from 'node:fs/promises';
 import { join } from 'node:path';
 import sources from './sources.cjs';
@@ -129,7 +130,9 @@ export function createDashboard(runtime) {
     list.unshift({id:'radar',title:titles.radar,source:providers.radar,
       status:grantsError ? 'error' : !stamp ? 'loading' : mailReady ? 'ok' : 'partial',
       message:task,updatedAt:stamp,items:rows});
-    const team = await agents(runtime);
+    const [team, history] = await Promise.all([currentTeam(runtime), agents(runtime)]);
+    team.preview = history.preview;
+    team.previewKind = history.previewKind;
     team.agents.push(radar);
     return { updatedAt: clock(), cards: list, ...team };
   };

@@ -1,0 +1,48 @@
+body{--paper:#fff6e3;--berry:#171c29;--a:#ffbf78;--line:#fff2;--ink:#f7f5ef;font-family:"Segoe UI",sans-serif}
+button{transition:background .16s,color .16s}button:focus-visible,select:focus-visible{outline:2px solid #ffc480}
+#hud{position:absolute;inset:0;pointer-events:none;z-index:10}#hud>*{pointer-events:auto}
+#app::after{content:'';position:absolute;inset:0;pointer-events:none;background:linear-gradient(#12132552,transparent 16%,transparent 80%,#09142455);z-index:1}
+#tools,.glass,.camera-switch,#drawer,.top-controls button,.connection,#hide,#hint,.leave,#fps{background:#121c2bea!important;color:var(--paper)!important;border:1px solid #fff3!important;backdrop-filter:blur(16px);box-shadow:0 6px 25px #0002!important;border-radius:20px}
+#tools,#hint,.leave,#fps{position:absolute;left:50%;transform:translateX(-50%);white-space:nowrap}
+#tools{bottom:max(21px,env(safe-area-inset-bottom));display:flex;align-items:center;padding:5px;border-radius:32px;gap:3px}
+#tools button,#hide,.leave,.choice,.person,.accent,#close{font:600 14px "Segoe UI";color:inherit;border:0;background:transparent;padding:10px 17px;border-radius:26px}
+#tools button:hover,.choice:hover,.person:hover,#tools button[aria-pressed=true]{background:#ffffff20}
+#tools #crew,.accent{background:var(--a);color:#18202a}
+#hide{bottom:26px;right:22px;font-size:20px;padding:6px 13px}
+#hint{bottom:84px;font-size:13px;padding:8px 18px;pointer-events:none}
+#fps{left:60px;bottom:30px;font:12px monospace;padding:7px 10px}
+#drawer{position:absolute;right:18px;bottom:86px;width:min(354px,calc(100vw - 28px));max-height:calc(100dvh - 165px);display:flex;flex-direction:column;overflow:hidden}
+.dh,.stat,.person,.profile{display:flex;align-items:center;gap:12px}
+.dh,.stat{justify-content:space-between}.dh{padding:10px 12px 10px 19px;font-size:20px;border-bottom:1px solid var(--line)}
+#close{padding:0 10px;font-size:25px}#content{overflow:auto;padding:8px 17px 18px;scrollbar-width:thin}
+#content h3{margin:18px 0 8px;color:var(--a);text-transform:uppercase;font:700 11px "Segoe UI";letter-spacing:1.6px}
+#content .sub{font-size:13px;color:#cad3dd;line-height:1.45;margin:8px 0}
+.stat{padding:8px 0;border-bottom:1px solid #ffffff12;font-size:13px;color:#d0d5df}.stat b{text-align:right;font-weight:600;color:white}
+.choice,.person,.accent{margin-top:5px;text-align:left;width:100%;border-radius:11px;padding:9px 10px}.choice,.person{background:#ffffff0b}
+.person img,.profile img{width:45px;height:45px;border-radius:50%;object-fit:cover}.profile img{width:80px;height:80px}.profile{margin:8px 0}
+.person small{display:block;color:#cad3dd;margin-top:3px}.person i{margin-left:auto;font-size:21px}
+.leave{display:none;bottom:88px}.demo .leave{display:block;background:#ad3b23!important}
+.app:not([data-walking]) .topbar{display:flex!important}.app:not([data-walking]) .camera-switch{display:flex!important}.app:not([data-walking])[data-focused] .district-controls{display:grid!important}
+.app .markers,.dock,#music-toggle{display:none!important}.identity .brand{color:#ffdc95;letter-spacing:3px;font:700 10px "Segoe UI"}.identity h1{font:900 24px/1.12 "Segoe UI";letter-spacing:1px}.identity .mark{color:#201e26;background:var(--a);border-radius:11px;font-size:25px;box-shadow:none}
+.camera-switch button[aria-pressed=true]{background:#fff2;color:#fff}.district-controls{top:82px}.connection{cursor:pointer}
+.clean #app>*:not(.world),.clean #hud,.clean #app::after,.clean .markers{display:none!important}
+#settings-dialog{max-height:89dvh;overflow-y:auto}.app[data-walking]~#hud #tools,.app[data-walking]~#hud #hide{display:none}
+@media(max-width:760px){.identity .mark{display:none}.identity h1{font-size:17px}.identity .brand{font-size:8px}.camera-switch{top:60px}.app[data-walking] .camera-switch{top:12px}.app[data-focused] .district-controls{top:106px;right:10px;width:calc(100% - 20px)}.district p:not(.district-mode){display:none}.district h2{font-size:15px}
+#tools{gap:0;bottom:max(14px,env(safe-area-inset-bottom))}#tools button{padding:11px clamp(6px,2.4vw,16px);font-size:12px}#hide{bottom:75px;right:12px}#hint{white-space:normal;width:73%;font-size:12px;bottom:74px}#drawer{bottom:73px;right:14px;max-height:calc(100dvh - 180px)}#fps{bottom:78px}.demo .leave{bottom:77px}#hud:has(#drawer:not([hidden])) .leave{display:none}}
+@media(max-height:500px){#drawer{max-height:calc(100dvh - 95px)}#tools{bottom:8px}.district-controls{top:60px}}
+
+#hide{position:absolute}#app[data-folded] .markers{display:none!important}.clean #app[data-folded] .chrome,.clean #app[data-folded] .camera-switch{display:none!important}
+
+#roleBar{position:absolute;bottom:90px;left:50%;transform:translateX(-50%);width:min(425px,calc(100vw - 28px));padding:14px 16px;box-sizing:border-box;display:grid;grid-template-columns:52px 1fr;gap:11px 14px;align-items:center}
+#roleBar[hidden],.roles .leave,.roles #hide,.roles .district-controls{display:none!important}
+#roleBar img{width:52px;height:52px;border-radius:50%;border:1px solid #ffc48088}
+#roleBar strong{font:650 16px "Segoe UI";color:var(--a)}
+#roleBar p{font:14px/1.35 "Segoe UI";margin:4px 0 0;color:#faf6f0}
+.roleControls{grid-column:1/-1;display:grid;grid-template-columns:repeat(5,1fr) 1.94fr 1.8fr;gap:4px}
+.roleControls button{background:#ffffff14;border:0;border-radius:15px;color:inherit;font:600 13px "Segoe UI";margin:0;text-align:center;padding:0;min-height:35px}
+.roleControls button:hover{background:#ffffff32}.roleControls button[aria-pressed=true]{color:#141b28;background:var(--a)}
+#roleExit{background:#ffffff22}.roleItem small{font-weight:400;font-size:13px}.roleItem strong{color:#fff3dd}
+#startRoles{text-align:center;padding:12px 4px;margin:6px 0}
+@media(max-width:760px){#roleBar{bottom:72px;padding:12px;gap:9px;grid-template-columns:45px 1fr}#roleBar img{height:45px;width:45px}.roleControls button{font-size:12px;min-height:37px}}
+@media(max-height:500px){#roleBar{left:10px;bottom:66px;transform:none;width:min(345px,94vw);padding:10px;gap:6px}#roleBar p{font-size:12px}}
+body.roles .app[data-focused]:not([data-walking]) .district-controls{display:none!important}.roles #roleBar{z-index:11}

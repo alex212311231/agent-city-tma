@@ -175,7 +175,9 @@ try {
       await page.goto(base+'?view='+view);
       await page.locator('#'+target+'-view').waitFor({timeout:3000});
     }
-    assert.equal(new Set(loaded).size,4);
+    const expected=['index.html','config.js','office.css','office.js'];
+    if(await page.locator('#open-city').count()) expected.push('city-entry.js');
+    assert.deepEqual(new Set(loaded),new Set(expected));
     assert.ok(hits>=2);assert.ok(refreshes.includes('radar'));
     if(process.env.DASHBOARD_SHOTS) await page.screenshot({path:process.env.DASHBOARD_SHOTS+'/'+(mobile?'mobile':'desktop')+'.png'});
     expired=true;
