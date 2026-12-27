@@ -377,3 +377,5 @@ section[role=tabpanel] .section-head h1,.section-head h1{font-weight:655;letter-
  .rs-theater #reels,#reels:fullscreen,.rs-theater .rs-movie{padding-top:max(90px,calc(var(--tg-safe-area-inset-top,env(safe-area-inset-top,0px)) + var(--tg-content-safe-area-inset-top,50px) + 10px))}
  .rs-theater .rs-top{padding-top:6px}
 }
+
+.rs-alert{background:#171926;color:#c1c3d5} #team-view #open-city{margin:0 0 18px} .rs-tools #rs-feed{color:#92a6cd}

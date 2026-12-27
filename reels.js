@@ -89,7 +89,7 @@ el.innerHTML=`
    return res
  }
  const art=c=>`<span class="rs-art">${icon('star')}${c.poster?'<img alt="" data-cover="'+safe(c.id)+'">':''}<span class="rs-play">${icon('play')}</span></span>`
- const card=(c,latest=false)=>`<button ${model?.summary?'disabled':''} class="rs-clip${latest?' rs-latest':''}" data-clip="${safe(c.id)}" aria-label="Открыть ролик ${safe(c.title)}">
+ const card=(c,latest=false)=>`<button class="rs-clip${latest?' rs-latest':''}" data-clip="${safe(c.id)}" aria-label="Открыть ролик ${safe(c.title)}">
   ${art(c)}<span class="rs-caption"><span class="rs-faint">${latest?'Последний ролик':when(c.id)}${c.note?' · Есть правка':''}</span>
   <strong>${safe(c.title)}</strong><span class="rs-small">${latest?tickTime(c.id)+' мск · ':''}${length(c.duration)}${latest?'':' · '+(c.archived?'В архиве':c.private?'Личный':'В очереди')}</span>
   ${model?.summary?'':latest?'<span class="rs-watch">Смотреть '+icon('arrow')+'</span>':''}</span></button>`
@@ -130,7 +130,7 @@ el.innerHTML=`
     const active=!clip&&!late&&n&&!n.tomorrow&&n.end===tickTime(id)
     const label=clip?clip.title:f?(f.title||f.stage):late?'Нет файла':active&&n.started?'Ждём статус':'Разбор в '+at
     const kind=clip?'done':f?.stale||late?'late':active?'next':'plan'
-    const btn=clip&&!m.summary?'button':'div'
+    const btn=clip?'button':'div'
     return `<${btn} class="rs-slot ${kind}" ${clip?'data-clip="'+clip.id+'"':''}><span class="rs-hour"><i>${clip?icon('check'):''}</i>${tickTime(id)}${clip&&!m.summary?icon('play'):''}</span><span class="rs-slot-title">${safe(label)}</span></${btn}>`
   }).join('')
   return `<div class="rs-split"><h3>План на день <span>МСК</span></h3><span class="rs-number">${ready} из ${rows.length} готово</span></div><div class="rs-slots" style="--slots:${rows.length}">${cards}</div>`
@@ -204,9 +204,9 @@ el.innerHTML=`
   el.dataset.state=seen?'ok':mode==='owner'?'locked':'offline'
   const alert=$r('.rs-alert')
   alert.hidden=!model||seen;alert.textContent=locked?'Не вижу папку с видео на ПК.':mode==='offline'?'Связь прервалась. Показываю сохранённый снимок.':'Открой пульт заново в Telegram.'
-  if(seen&&model.summary){alert.hidden=false;alert.textContent='Сводка от '+dateStr(model.ts)+' МСК. Видео и тексты доступны при прямой связи с ПК. На компьютере открой ярлык «Астра — Студия».'}
+  if(seen&&model.summary)alert.hidden=true
   set('#rs-feed',seen?(model.summary?'Сводка':'На связи'):mode==='owner'?'Личное':'Нет связи')
-  set('#rs-age',seen?'Сверено с ПК в '+watch(model.ts):stamp?'Последняя связь в '+watch(model.ts):'Личный доступ')
+  set('#rs-age',seen?(model.summary?'Сводка с ПК в ':'Сверено с ПК в ')+watch(model.ts):stamp?'Последняя связь в '+watch(model.ts):'Личный доступ')
   $r('.rs-tabs').querySelectorAll('button').forEach(b=>{b.disabled=locked})
   if(locked){
     $r('#rs-plan').hidden=false;$r('#rs-content').hidden=true
@@ -320,7 +320,11 @@ el.innerHTML=`
  }
  function openClip(id){
   const c=model?.clips.find(c=>c.id===id)
-  if(!c||model?.summary||dlg.open)return
+  if(!c||dlg.open)return
+  if(model?.summary){
+   dlg.innerHTML='<div class="rs-topline"><span>'+when(c.id)+' МСК</span>'+iconBtn('close','Закрыть','close')+'</div><div class="rs-story"><h2>'+safe(c.title)+'</h2><p class="rs-about">Длительность '+length(c.duration)+'. Прямой канал к ПК недоступен. Полный ролик и сценарий есть на компьютере в «Астра — Студия».</p><button class="rs-save" data-r="recheck">Повторить подключение</button></div>'
+   dlg.showModal();return
+  }
   selected=c;editDirty=false
   const p=posterUrls.get(clipKey(c))
   dlg.innerHTML=`<div class="rs-mount">
@@ -415,6 +419,7 @@ el.innerHTML=`
   }
   if(b.dataset.text){d('.rs-reply').textContent=editDirty?'Правка не сохранена':'';return showText(b.dataset.text)}
   switch(b.dataset.r){
+   case 'recheck':dlg.close();return refresh()
    case 'close':return closeMovie()
    case 'refresh':return refresh()
    case 'save':return save()
