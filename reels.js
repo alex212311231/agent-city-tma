@@ -5,6 +5,7 @@
  if(!el)return
  const desktop=document.body.dataset.studio==='local'&&location.hostname==='127.0.0.1'
  const endpoint=desktop?location.origin:window.OFFICE_CONFIG?.tunnel
+ let localRoute=false,relay=null
  const token=()=>!desktop&&(window.Telegram?.WebApp?.initData||new URLSearchParams(location.hash.slice(1)).get('tgWebAppData'))
  const safe=s=>String(s??'').replace(/[<>"'&]/g,k=>({'<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;','&':'&amp;'}[k]))
  const cap=(n,lo,hi)=>Math.max(lo,Math.min(hi,n))
@@ -65,7 +66,7 @@ el.innerHTML=`
  window.hubLight?.(canvas)
  let view='plan',expanded=desktop,model=null,stamp=0,mode='loading',key='',pending=false,hTimer=0,priority=0
  let selected=null,shot=null,chosen='script',job=null,editDirty=false,fetching=0,posterUrls=new Map()
- const tNow=()=>model?model.ts+Date.now()-stamp:Date.now()
+ const tNow=()=>model&&!model.summary?model.ts+Date.now()-stamp:Date.now()
  const clipKey=clip=>clip.id+'?v='+encodeURIComponent(clip.version)
  const pathOf=(type,clip)=>'/api/reels/'+type+'/'+clipKey(clip)
  const splitClock=ms=>{const s=Math.max(0,Math.ceil(ms/1000));return [Math.floor(s/3600),Math.floor(s/60)%60,s%60].map(pad).join(':')}
@@ -81,17 +82,17 @@ el.innerHTML=`
  async function request(path,options={}){
    const auth=token()
    if(!desktop&&(!auth||!endpoint))throw Error('owner')
-   const u=new URL(path,endpoint)
-   if(!desktop&&u.protocol!=='https:')throw Error('endpoint')
+   const u=new URL(path,localRoute?'http://127.0.0.1:8765':endpoint)
+   if(!desktop&&!localRoute&&u.protocol!=='https:')throw Error('endpoint')
    const res=await fetch(u,{redirect:'error',cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',...options,headers:{...(desktop?{'x-studio':'pc'}:{authorization:'tma '+auth}),...options.headers}})
    if(!res.ok)throw Error(String(res.status))
    return res
  }
  const art=c=>`<span class="rs-art">${icon('star')}${c.poster?'<img alt="" data-cover="'+safe(c.id)+'">':''}<span class="rs-play">${icon('play')}</span></span>`
- const card=(c,latest=false)=>`<button class="rs-clip${latest?' rs-latest':''}" data-clip="${safe(c.id)}" aria-label="Открыть ролик ${safe(c.title)}">
+ const card=(c,latest=false)=>`<button ${model?.summary?'disabled':''} class="rs-clip${latest?' rs-latest':''}" data-clip="${safe(c.id)}" aria-label="Открыть ролик ${safe(c.title)}">
   ${art(c)}<span class="rs-caption"><span class="rs-faint">${latest?'Последний ролик':when(c.id)}${c.note?' · Есть правка':''}</span>
   <strong>${safe(c.title)}</strong><span class="rs-small">${latest?tickTime(c.id)+' мск · ':''}${length(c.duration)}${latest?'':' · '+(c.archived?'В архиве':c.private?'Личный':'В очереди')}</span>
-  ${latest?'<span class="rs-watch">Смотреть '+icon('arrow')+'</span>':''}</span></button>`
+  ${model?.summary?'':latest?'<span class="rs-watch">Смотреть '+icon('arrow')+'</span>':''}</span></button>`
  function cleanPosters(){
   for(const [k,v] of posterUrls)if(!model?.clips.some(c=>clipKey(c)===k)){if(v)URL.revokeObjectURL(v);posterUrls.delete(k)}
  }
@@ -129,8 +130,8 @@ el.innerHTML=`
     const active=!clip&&!late&&n&&!n.tomorrow&&n.end===tickTime(id)
     const label=clip?clip.title:f?(f.title||f.stage):late?'Нет файла':active&&n.started?'Ждём статус':'Разбор в '+at
     const kind=clip?'done':f?.stale||late?'late':active?'next':'plan'
-    const btn=clip?'button':'div'
-    return `<${btn} class="rs-slot ${kind}" ${clip?'data-clip="'+clip.id+'"':''}><span class="rs-hour"><i>${clip?icon('check'):''}</i>${tickTime(id)}${clip?icon('play'):''}</span><span class="rs-slot-title">${safe(label)}</span></${btn}>`
+    const btn=clip&&!m.summary?'button':'div'
+    return `<${btn} class="rs-slot ${kind}" ${clip?'data-clip="'+clip.id+'"':''}><span class="rs-hour"><i>${clip?icon('check'):''}</i>${tickTime(id)}${clip&&!m.summary?icon('play'):''}</span><span class="rs-slot-title">${safe(label)}</span></${btn}>`
   }).join('')
   return `<div class="rs-split"><h3>План на день <span>МСК</span></h3><span class="rs-number">${ready} из ${rows.length} готово</span></div><div class="rs-slots" style="--slots:${rows.length}">${cards}</div>`
  }
@@ -138,6 +139,7 @@ el.innerHTML=`
   const t=tNow()
   set('.rs-now',watch(t)+' МСК')
   if(!model||!model.available||mode!=='ok'||view!=='plan')return
+  if(model.summary&&t-model.ts>300000){set('#rs-flag','Сводка с ПК');set('#rs-state','Данные устарели');$r('#rs-state').classList.remove('is-count');set('#rs-detail',dateStr(model.ts)+' МСК');set('#rs-track','');return}
   const focus=model.focus
   if(focus){
    const f=focus,total=f.total
@@ -202,7 +204,8 @@ el.innerHTML=`
   el.dataset.state=seen?'ok':mode==='owner'?'locked':'offline'
   const alert=$r('.rs-alert')
   alert.hidden=!model||seen;alert.textContent=locked?'Не вижу папку с видео на ПК.':mode==='offline'?'Связь прервалась. Показываю сохранённый снимок.':'Открой пульт заново в Telegram.'
-  set('#rs-feed',seen?'На связи':mode==='owner'?'Личное':'Нет связи')
+  if(seen&&model.summary){alert.hidden=false;alert.textContent='Сводка от '+dateStr(model.ts)+' МСК. Видео и тексты доступны при прямой связи с ПК. На компьютере открой ярлык «Астра — Студия».'}
+  set('#rs-feed',seen?(model.summary?'Сводка':'На связи'):mode==='owner'?'Личное':'Нет связи')
   set('#rs-age',seen?'Сверено с ПК в '+watch(model.ts):stamp?'Последняя связь в '+watch(model.ts):'Личный доступ')
   $r('.rs-tabs').querySelectorAll('button').forEach(b=>{b.disabled=locked})
   if(locked){
@@ -237,9 +240,21 @@ el.innerHTML=`
    const r=await request('/api/reels',{signal:AbortSignal.timeout(10500)})
    const m=await r.json()
    if(!Number.isFinite(m.ts)||!Array.isArray(m.clips)||!Array.isArray(m.slots))throw Error('offline')
-   if(mode!=='ok')key=''
+   if(mode!=='ok'||model?.summary)key=''
    stamp=Date.now();model=m;mode='ok'
   }catch(e){
+   const tg=window.Telegram?.WebApp, win=/^(tdesktop|weba|webk|unigram)$/.test(tg?.platform||'')&&/Windows/i.test(navigator.userAgent)
+   if(e.name==='TypeError'||e.name==='TimeoutError'){
+    if(win&&!localRoute&&!desktop&&token()){
+     try{
+      const pc=await fetch('http://127.0.0.1:8765/api/reels',{method:'OPTIONS',credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(2000)})
+      if(pc.status===204){localRoute=true;setTimeout(refresh,0);return}
+     }catch{}
+    }else if(localRoute)localRoute=false
+   }
+   if(e.message!=='owner'&&e.message!=='401'&&e.message!=='403'&&relay?.summary){
+    model=relay;stamp=relay.ts;mode='ok';return
+   }
    key='';mode=e.message==='owner'?'owner':['401','403'].includes(e.message)?'auth':'offline'
    if(mode!=='offline'){model=null;stamp=0;cleanPosters();if(dlg.open)dlg.close()}
   }finally{pending=false;el.classList.remove('rs-loading');update();schedule()}
@@ -305,7 +320,7 @@ el.innerHTML=`
  }
  function openClip(id){
   const c=model?.clips.find(c=>c.id===id)
-  if(!c||dlg.open)return
+  if(!c||model?.summary||dlg.open)return
   selected=c;editDirty=false
   const p=posterUrls.get(clipKey(c))
   dlg.innerHTML=`<div class="rs-mount">
@@ -412,7 +427,15 @@ el.innerHTML=`
   }
  })
  document.addEventListener('visibilitychange',()=>{clearTimeout(hTimer);if(!document.hidden)refresh()})
- window.addEventListener('online',refresh)
+ const acceptSummary=()=>{
+   if(desktop||!token()||typeof cloudState==='undefined')return
+   const x=cloudState?.snapshot?.hub?.reelStatus
+   if(!x?.summary||!Array.isArray(x.clips)||!Array.isArray(x.analytics)||!Number.isFinite(x.ts))return
+   relay=x
+   if((mode==='offline'||model?.summary)&&(!model||model.ts!==x.ts)){model=x;stamp=x.ts;mode='ok';key='';update()}
+  }
+  window.addEventListener('hub-private-refresh',acceptSummary);acceptSummary()
+  window.addEventListener('online',refresh)
  window.addEventListener('pagehide',()=>{if(dlg.open)dlg.close();clearTimeout(hTimer)})
  if(!desktop&&el.closest('#home-view'))new MutationObserver(()=>{clearTimeout(hTimer);if(!document.hidden)refresh()}).observe(el.closest('#home-view'),{attributes:true,attributeFilter:['hidden']})
  window.addEventListener('pageshow',()=>{if(!pending)refresh()})

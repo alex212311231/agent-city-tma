@@ -283,7 +283,7 @@ async function readOwner() {
     if(['401','403'].includes(error.message)){resetOwner();forgetHub();}
     throw error;
   });
-  cloudState=state;
+  cloudState=state;window.dispatchEvent(new Event('hub-private-refresh'));
   $('owner-controls').hidden=false;
   const snapshot=state.snapshot;
   if (snapshot?.hub) acceptHub(snapshot.hub, snapshot.syncedAt);
