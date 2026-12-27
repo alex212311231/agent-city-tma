@@ -3,26 +3,30 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#0c0e14">
+  <meta name="theme-color" content="#090b10">
   <meta name="description" content="Пульт AI Hub — сводки источников и живой журнал агентов.">
   <title>Пульт · AI Hub</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='13' fill='%23bab1ff'/%3E%3Cpath d='M10 33l9-18h5l-9 18zm12 0 9-18h6l-9 18z' fill='%23151426'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="./office.css?v=hub7">
+  <link rel="stylesheet" href="./office.css?v=hub7"><link rel="stylesheet" href="./studio.css?v=studio39">
   <script src="./config.js?v=hub3" defer></script>
-  <script src="./office.js?v=hub7" defer></script>
+  <script src="./office.js?v=studio39" defer></script>
   <script defer src="./city-entry.js"></script>
+  <script defer src="./light.js?v=studio39"></script>
+  <script defer src="./reels.js?v=studio39"></script>
 </head>
-<body>
+<body class="hub-dark">
   <header class="topbar">
     <div class="top-inner">
       <button class="brand" type="button" data-go="home"><span class="mark" aria-hidden="true"><i></i><i></i></span>AI Hub</button>
-      <div id="connection" class="connection" role="status"><i></i><span>Подключение</span></div>
+      <div class="top-tools"><span id="hub-date"></span><div id="connection" class="connection" role="status"><i></i><span>Подключение</span></div></div>
     </div>
   </header>
   <main>
     <section id="home-view" role="tabpanel" aria-labelledby="home-tab">
-      <header class="hub-header"><h1>Мой пульт</h1><p id="hub-date"></p></header>
-      <button id="open-city" type="button" style="width:100%;margin-bottom:16px;border:0;border-radius:16px;padding:18px;text-align:left;background:linear-gradient(112deg,#302659,#93435e 68%,#ffb360);color:#fff;font-weight:650"><span style="float:right">Войти ↗</span>AGENT CITY　·　3D-город</button>
+      <h1 class="sr">Мой пульт</h1>
+      <button id="open-city" type="button"><canvas id="hub-sky" aria-hidden="true"></canvas><span class="sk-words"><span>AGENT CITY</span>3D-город</span><span class="sk-arrow" aria-hidden="true">↗</span></button>
+      <section id="reels" aria-label="Студия Астры"></section>
+      <div class="room-top"><h2>Рабочее пространство</h2></div>
       <div class="workspace">
         <button type="button" class="launch" data-go="tasks">
           <svg id="flow" viewBox="0 0 400 300" preserveAspectRatio="xMaxYMid slice" aria-hidden="true">
@@ -38,7 +42,7 @@
           </svg>
           <span class="launch-type"><span class="ico" data-icon="star"></span>ИИ-агент</span>
           <strong>Новая задача</strong>
-          <span class="launch-caption">Передать поручение Codex</span>
+          <span class="launch-caption">Поручение для Codex</span>
           <span class="launch-action">Начать<span class="ico" data-icon="right"></span></span>
         </button>
         <div class="hub-grid">

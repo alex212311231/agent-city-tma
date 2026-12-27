@@ -11,6 +11,15 @@ const api = 'https://status.example.test';
 const privatePc = 'https://desktop.example.ts.net:8443';
 const browser = await chromium.launch({headless:true,executablePath:process.env.CHROME_BIN || undefined});
 const errors = [];
+async function studioFixture(page){
+  await page.route(api+'/api/reels**', async route=>{
+    const headers={'access-control-allow-origin':new URL(base).origin,'access-control-allow-headers':'authorization,content-type','access-control-allow-methods':'GET,POST,OPTIONS'}
+    if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers})
+    assert.match(route.request().headers().authorization,/^tma /)
+    await route.fulfill({status:200,headers,json:{available:true,ts:Date.now(),today:'2000-01-01',clips:[],slots:[],analytics:[],learnings:[]}})
+  })
+}
+
 const cards = [
   {id:'radar',title:'Радар',status:'ready',items:[{label:'События',value:'3'}]},
   {id:'mail',title:'Почта',status:'unconfigured',items:[]},
@@ -59,6 +68,7 @@ try {
         validation:{calls:{used:5,limit:4},recent:[{project:'release-template-document',status:'approval',stage:'ready'},{project:'release-web-notes',status:'limit'}]},
       }});
     });
+    await studioFixture(page);
     await page.goto(base);
     await page.waitForSelector('#connection[data-state=online]',{timeout:10000}).catch(error=>{
       throw new Error(errors.join('\n') || error.message);
@@ -175,7 +185,7 @@ try {
       await page.goto(base+'?view='+view);
       await page.locator('#'+target+'-view').waitFor({timeout:3000});
     }
-    const expected=['index.html','config.js','office.css','office.js'];
+    const expected=['index.html','config.js','office.css','office.js','studio.css','light.js','reels.js'];
     if(await page.locator('#open-city').count()) expected.push('city-entry.js');
     assert.deepEqual(new Set(loaded),new Set(expected));
     assert.ok(hits>=2);assert.ok(refreshes.includes('radar'));
@@ -208,6 +218,7 @@ try {
       if(req.method()==='POST')sent.push(req.postDataJSON());
       await route.fulfill({headers,json:{mode:'solo',items:[],snapshot:{...fixture,syncedAt:new Date().toISOString(),hub:{projects:[],ideas:[]}}}});
     });
+    await studioFixture(page);
     await page.goto(base);
     await page.locator('[data-go="tasks"]').click();
     await page.locator('#owner-task').waitFor();
@@ -249,6 +260,7 @@ try {
       assert.ok(signed);
       await route.fulfill({status:503,json:{error:'Unavailable'}});
     });
+    await studioFixture(page);
     await page.goto(base);
     await page.waitForSelector('#connection[data-state=public]');
     assert.equal(privateRequests,signed?1:0);

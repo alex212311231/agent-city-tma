@@ -726,8 +726,8 @@ function enableTelegram() {
   if (!tg) return;
   tg.ready();tg.expand();
   if (tg.isVersionAtLeast?.('6.9')) {
-    tg.setHeaderColor?.('#0c0e14');
-    tg.setBackgroundColor?.('#0c0e14');
+    tg.setHeaderColor?.('#090b10');
+    tg.setBackgroundColor?.('#090b10');
   }
   if (tg.isVersionAtLeast?.('7.7')) tg.disableVerticalSwipes?.();
   if (tg.initData && !initData) { initData=tg.initData;void refresh();void readHub(); }
