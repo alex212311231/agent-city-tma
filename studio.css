@@ -372,3 +372,8 @@ section[role=tabpanel] .section-head h1,.section-head h1{font-weight:655;letter-
 
 @media(max-width:735px){:is([data-studio=local],.rs-theater) .rs-latest .rs-watch{font-size:0}.rs-metric strong{display:block;overflow-wrap:anywhere}}
 .rs-metric p:first-of-type{font-size:12px;color:#979cba}
+/* Native Telegram overlay has its own row below the system bars. */
+@media(max-width:740px){
+ .rs-theater #reels,#reels:fullscreen,.rs-theater .rs-movie{padding-top:max(90px,calc(var(--tg-safe-area-inset-top,env(safe-area-inset-top,0px)) + var(--tg-content-safe-area-inset-top,50px) + 10px))}
+ .rs-theater .rs-top{padding-top:6px}
+}
